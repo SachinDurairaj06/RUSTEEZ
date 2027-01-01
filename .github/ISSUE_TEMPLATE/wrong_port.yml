@@ -1,0 +1,16 @@
+name: Wrong or failing port
+description: The Rust version returns something else, does not compile, or was refused without good reason
+labels: [bug]
+body:
+  - type: textarea
+    id: source
+    attributes: { label: The original function, description: "As small as possible, with its imports" }
+    validations: { required: true }
+  - type: textarea
+    id: results
+    attributes: { label: Arguments and results, description: "What the original returns, and what the Rust version returns. Or the compiler output or the refusal." }
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes: { label: "Output of `rustez doctor`", render: text }
+    validations: { required: true }

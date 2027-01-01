@@ -12,7 +12,7 @@ const PROVIDERS: [Provider, string, string][] = [
 
 export function SettingsTab({ status, refresh }: { status: Status | null; refresh: () => Promise<void> }) {
   if (!status) return <p className="muted">Loading…</p>;
-  return <><h1>Settings</h1><div className="cols"><Engine key={JSON.stringify(status.settings)} s={status.settings} refresh={refresh} /><Tools status={status} refresh={refresh} /></div></>;
+  return <><h1>Settings</h1><div className="cols"><Engine s={status.settings} refresh={refresh} /><Tools status={status} refresh={refresh} /></div></>;
 }
 
 function Engine({ s, refresh }: { s: Settings; refresh: () => Promise<void> }) {
@@ -25,7 +25,7 @@ function Engine({ s, refresh }: { s: Settings; refresh: () => Promise<void> }) {
   return (
     <section className="panel" aria-labelledby="ai">
       <h2 id="ai">Porting engine</h2>
-      <form onSubmit={(e) => { e.preventDefault(); void act(async () => { await save(); await refresh(); return "Saved."; }); }}>
+      <form onSubmit={(e) => { e.preventDefault(); void act(async () => { await save(); setKey(""); await refresh(); return "Saved."; }); }}>
         <fieldset className="radios"><legend className="sr">Engine</legend>{PROVIDERS.map(([v, t, d]) => <label key={v}><input type="radio" name="provider" checked={provider === v} onChange={() => setProvider(v)} /><span><b>{t}</b><small>{d}</small></span></label>)}</fieldset>
         {cfg && <label>Model<input className="mono" value={model} onChange={(e) => setModel(e.target.value)} required /></label>}
         {cfg && "baseUrl" in cfg && <label>Base URL<input className="mono" type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required /></label>}
