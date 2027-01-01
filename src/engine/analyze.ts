@@ -21,7 +21,7 @@ const STR_M = new Set("split strip lower upper replace startswith endswith join 
 const ROWS = new Set(["iterrows", "itertuples", "apply", "applymap"]);
 
 function resolveLib(m: Module, e: Expr): string {
-  const d = dotted(e);
+  const d = dotted(e).replace(/^#/, "");
   if (!d) return "";
   const [head, ...rest] = d.split("."), imp = m.imports.find((i) => i.as === head);
   return imp ? [imp.module.replace(/^node:/, ""), ...(imp.name ? [imp.name] : []), ...rest].join(".") : d;

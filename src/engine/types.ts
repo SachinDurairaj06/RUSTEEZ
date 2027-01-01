@@ -36,7 +36,7 @@ export const isShared = (t: Type): boolean => ["list", "dict", "set", "rec"].inc
 export function show(t: Type): string {
   switch (t.t) {
     case "unk": return "?";
-    case "list": case "set": case "opt": return `${t.t}[${show(t.e)}]`;
+    case "list": case "set": case "opt": return `${t.t === "list" && t.dq ? "deque" : t.t}[${show(t.e)}]`;
     case "dict": return `dict[${show(t.k)}, ${show(t.v)}]`;
     case "tuple": return `tuple[${t.es.map(show).join(", ")}]`;
     case "rec": case "other": return t.name;
@@ -54,7 +54,7 @@ export function join(a: Type, b: Type, line?: number): Type {
   if (a.t === "none") return opt(b);
   if (b.t === "none") return opt(a);
   if (a.t === "opt" || b.t === "opt") return opt(join(strip(a), strip(b), line));
-  if (a.t === "list" && b.t === "list") return list(join(a.e, b.e, line));
+  if (a.t === "list" && b.t === "list" && a.dq === b.dq) return { ...a, e: join(a.e, b.e, line) };
   if (a.t === "set" && b.t === "set") return { t: "set", e: join(a.e, b.e, line) };
   if (a.t === "dict" && b.t === "dict") return { ...a, ...b, k: join(a.k, b.k, line), v: join(a.v, b.v, line), ...(a.d ?? b.d ? { d: a.d ?? b.d } : {}) };
   if (a.t === "tuple" && b.t === "tuple" && a.es.length === b.es.length) return { t: "tuple", es: a.es.map((x, i) => join(x, b.es[i], line)) };

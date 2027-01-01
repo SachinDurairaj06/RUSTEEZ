@@ -17,6 +17,25 @@ export interface Transpiled {
 /** Emitted as a Rust `const`. Anything else becomes a `LazyLock`, which has to be dereferenced. */
 const isConst = (e: Expr): boolean => e.k === "num" || e.k === "bool" || (e.k === "un" && e.op === "-" && isConst(e.e)) || (e.k === "bin" && ["+", "-", "*"].includes(e.op) && isConst(e.l) && isConst(e.r));
 
+const assigns = (b: Stmt[], n: string): boolean => { let hit = false; walk(b, (x) => { if ((x.k === "assign" || x.k === "aug" || x.k === "for") && targetNames(x.target).includes(n)) hit = true; }); return hit; };
+const testedForNone = (b: Stmt[], n: string): boolean => { let hit = false; walk(b, (x) => { if (x.k === "cmp" && (x.op === "is" || x.op === "isnot") && x.r.k === "none" && x.l.k === "name" && x.l.id === n) hit = true; }); return hit; };
+/** An index that reads the length of the vector it is about to change has to be computed first. */
+function hoist(at: string): { pre: string[]; at: string } {
+  const pre: string[] = [];
+  for (let i = 0; i < at.length; i++) {
+    if (at[i] !== "[") continue;
+    let depth = 1, j = i + 1;
+    for (; depth; j++) depth += +(at[j] === "[") - +(at[j] === "]");
+    const index = at.slice(i + 1, j - 1);
+    if (!index.includes("len()")) { i = j - 1; continue; }
+    const name = `at${pre.length || ""}__`;
+    pre.push(`let ${name} = ${index};`);
+    at = at.slice(0, i) + at.slice(i).replaceAll(`[${index}]`, `[${name}]`);
+    i += name.length + 1;
+  }
+  return { pre, at };
+}
+
 export const fnId = (file: string, f: Func): string => `${file}::${f.cls ? `${f.cls}.` : ""}${f.name}`;
 export const MAIN = "__main__";
 
@@ -27,7 +46,7 @@ interface Info { ty: Type; gen: (want: Type) => string; place?: boolean; flex?: 
 interface F { id: string; mod: Module; fn: Func; env: Map<string, Type>; ret: Type; mutParams: Set<string>; annotated: Set<string>; /** names bound to open text files */ files: Set<string> }
 interface Iter { code: string; shape: Shape; root?: string }
 
-const PY_MUT = new Set(["append", "extend", "pop", "insert", "remove", "sort", "reverse", "clear", "update", "setdefault", "add", "discard"]);
+const PY_MUT = new Set(["append", "appendleft", "popleft", "extend", "pop", "insert", "remove", "sort", "reverse", "clear", "update", "setdefault", "add", "discard"]);
 const JS_MUT = new Set(["push", "pop", "shift", "unshift", "splice", "set", "delete", "add", "clear", "sort", "reverse", "fill"]);
 const MATH1: Record<string, string> = { sqrt: "sqrt", exp: "exp", sin: "sin", cos: "cos", tan: "tan", tanh: "tanh", sinh: "sinh", cosh: "cosh", asin: "asin", acos: "acos", atan: "atan", log2: "log2", log10: "log10", log1p: "ln_1p", expm1: "exp_m1", fabs: "abs", cbrt: "cbrt" };
 const zero = (e: Expr): boolean => (e.k === "num" && Number(e.v) === 0) || (e.k === "str" && e.v === "") || ((e.k === "list" || e.k === "set") && !e.els.length) || (e.k === "dict" && !e.keys.length);
@@ -247,6 +266,7 @@ class Transpiler {
   lib(e: Expr): string {
     const d = dotted(e);
     if (!d) return "";
+    if (d[0] === "#") return d.slice(1);
     const [head, ...rest] = d.split(".");
     if (this.f.env.has(head)) return "";
     const imp = this.f.mod.imports.find((i) => i.as === head);
@@ -282,7 +302,7 @@ class Transpiler {
     if (e.k === "index") {
       const b = strip(this.ty(e.e));
       if (b.t === "dict") this.into(e.e, { ...b, k: join(b.k, this.ty(e.i)), v: join(b.v, t) });
-      else if (b.t === "list") this.into(e.e, list(join(b.e, t, e.line)));
+      else if (b.t === "list") this.into(e.e, { ...b, e: join(b.e, t, e.line) });
       else if (b.t === "unk" && ["int", "float"].includes(this.ty(e.i).t)) this.into(e.e, list(t));
       return;
     }
@@ -302,7 +322,7 @@ class Transpiler {
     if (target.k === "name") { if (!this.f.env.has(target.id)) this.f.env.set(target.id, UNK); this.grow(target.id, t); return; }
     if (target.k === "tuple") {
       const s = strip(t);
-      if (s.t === "tuple" && s.es.length === target.els.length) target.els.forEach((x, i) => this.bindType(x, s.es[i]));
+      if (s.t === "tuple" && (s.es.length === target.els.length || (!this.py && s.es.length > target.els.length))) target.els.forEach((x, i) => this.bindType(x, s.es[i]));
       else if (s.t === "list") target.els.forEach((x) => this.bindType(x, s.e));
       else if (s.t === "unk") target.els.forEach((x) => this.bindType(x, UNK));
       else this.no(`cannot unpack ${show(t)} into ${target.els.length} names`);
@@ -322,6 +342,8 @@ class Transpiler {
         }
         if (s.value.k === "other" && s.value.what === "default") return;
         this.bindType(s.target, this.ty(s.value));
+        // `const [k, v] = line.split("=")` and then `v !== undefined`: v may be missing
+        if (!this.py && s.target.k === "tuple") for (const x of s.target.els) if (x.k === "name" && testedForNone(this.f.fn.body, x.id)) this.grow(x.id, { t: "opt", e: UNK });
         return;
       }
       case "aug": this.bindType(s.target, this.ty({ k: "bin", op: s.op, l: s.target, r: s.value, line: s.line })); return;
@@ -622,28 +644,32 @@ class Transpiler {
   hintInt(e: Expr): void { if (e.k === "name" && this.f.env.get(e.id)?.t === "unk") this.grow(e.id, INT); }
 
   /** Pattern plus prelude lines that bind `target` to an iterator item. */
+  rebound = new Set<string>();
   bind(target: Expr, s: Shape, strs = false): { pat: string; pre: string[] } {
-    const pre: string[] = [];
+    const pre: string[] = [], mk = (n: string) => this.rebound.has(n) || this.mutated.has(n) ? this.mk(n) : ident(n);
     const go = (t: Expr, s: Shape): string => {
       if (t.k === "tuple") {
-        if (s.m === "tup") { if (s.es.length !== t.els.length) this.no("unpacking a different number of values", t.line); return `(${t.els.map((x, i) => go(x, s.es[i])).join(", ")})`; }
-        if ((s.m === "val" || s.m === "ref") && strip(s.t).t === "tuple") { const es = (strip(s.t) as any).es as Type[]; return `(${t.els.map((x, i) => go(x, { m: s.m as "val", t: es[i] })).join(", ")})`; }
+        // JavaScript may ignore the last elements; Python may not
+        const els = (n: number): Expr[] => !this.py && n > t.els.length ? [...t.els, ...Array.from({ length: n - t.els.length }, (): Expr => ({ k: "name", id: "_" }))] : t.els.length === n ? t.els : this.no("unpacking a different number of values", t.line);
+        if (s.m === "tup") return `(${els(s.es.length).map((x, i) => go(x, s.es[i])).join(", ")})`;
+        if ((s.m === "val" || s.m === "ref") && strip(s.t).t === "tuple") { const es = (strip(s.t) as any).es as Type[]; return `(${els(es.length).map((x, i) => go(x, { m: s.m as "val", t: es[i] })).join(", ")})`; }
         return this.no("unpacking a list of unknown length", t.line);
       }
       if (t.k !== "name") return this.no("loop target that is not a plain name", t.line);
       const n = ident(t.id);
       if (t.id === "_") return "_";
       if (this.chars.has(t.id)) pre.push(this.shadow(t.id));
-      if (s.m === "usize") { this.kinds.set(t.id, "own"); pre.unshift(`let ${this.mk(t.id)} = ${n} as i64;`); return n; }
+      if (s.m === "usize") { this.kinds.set(t.id, "own"); pre.unshift(`let ${mk(t.id)} = ${n} as i64;`); return n; }
       if (s.m === "tup") {
         this.kinds.set(t.id, "own");
         const parts = s.es.map((x, i) => x.m === "usize" ? `${n}.${i} as i64` : x.m === "ref" ? (isCopy(x.t) ? `*${n}.${i}` : `${n}.${i}.clone()`) : x.m === "val" ? `${n}.${i}` : this.no("nested pairs"));
-        pre.unshift(`let ${this.mk(t.id)} = (${parts.join(", ")});`);
+        pre.unshift(`let ${mk(t.id)} = (${parts.join(", ")});`);
         return n;
       }
-      if (strs && s.t.t === "str") { this.kinds.set(t.id, "slice"); return this.mk(t.id); }
-      if (s.m === "val") { this.kinds.set(t.id, "own"); return this.mk(t.id); }
-      if (isCopy(s.t)) { this.kinds.set(t.id, "own"); pre.unshift(`let ${this.mk(t.id)} = *${n};`); return n; }
+      if (this.rebound.has(t.id) && !isCopy(s.t) && (strs || s.m === "ref")) { this.kinds.set(t.id, "own"); pre.unshift(`let ${mk(t.id)} = ${n}.${strs || s.t.t === "str" ? "to_string" : "clone"}();`); return n; }
+      if (strs && s.t.t === "str") { this.kinds.set(t.id, "slice"); return mk(t.id); }
+      if (s.m === "val") { this.kinds.set(t.id, "own"); return mk(t.id); }
+      if (isCopy(s.t)) { this.kinds.set(t.id, "own"); pre.unshift(`let ${mk(t.id)} = *${n};`); return n; }
       this.kinds.set(t.id, "ref");
       return n;
     };
@@ -967,6 +993,14 @@ class Transpiler {
     }
     const empty = this.emptyTest(e);
     if (empty) return val(BOOL, empty);
+    if ((op === "==" || op === "!=") && (a0.t === "opt" || b0.t === "opt") && a0.t !== "none" && b0.t !== "none" && known(a) && known(b)) {
+      let t: Type | null = null;
+      try { t = join(a, b, e.line); } catch { /* numbers against strings, below */ }
+      if (t) {
+        const side = (x: Expr, xt: Type) => t!.t !== "str" ? paren(this.own(x, { t: "opt", e: t! })) : xt.t === "opt" ? this.info(x).peek ? `${this.info(x).peek!()}.map(String::as_str)` : `${paren(this.info(x).gen(xt))}.as_deref()` : `Some(${this.sref(x)})`;
+        return val(BOOL, () => `${side(l, a0)} ${op} ${side(r, b0)}`);
+      }
+    }
     const num = (t: Type) => t.t === "int" || t.t === "float" || t.t === "bool", str = (t: Type) => t.t === "str" || t.t === "char";
     if (num(a) && num(b)) {
       const t = a.t === "bool" && b.t === "bool" ? BOOL : a.t === "float" || b.t === "float" ? FLOAT : INT;
@@ -975,7 +1009,9 @@ class Transpiler {
     }
     if (str(a) && str(b)) return val(BOOL, () => {
       const ul = this.unitAt(l), ur = this.unitAt(r);
-      if (ul && ur) return `${ul} ${op} ${ur}`;
+      // past the end JavaScript compares undefined
+      const get = (u: string) => u.replace(/_ch\[(.*)\]$/s, "_ch.get($1)");
+      if (ul && ur) return this.py || op !== "==" && op !== "!=" ? `${ul} ${op} ${ur}` : `${get(ul)} ${op} ${get(ur)}`;
       const ca = a.t === "char" || isCharLit(l), cb = b.t === "char" || isCharLit(r);
       if (ca && cb && (a.t === "char" || b.t === "char")) return `${paren(this.own(l, CHAR))} ${op} ${paren(this.own(r, CHAR))}`;
       return `${this.sref(l)} ${op} ${this.sref(r)}`;
@@ -1276,6 +1312,12 @@ class Transpiler {
     const T = (x: Expr) => strip(this.ty(x));
     const numT = (): Type => a.map(T).reduce((x, y) => join(x, y.t === "bool" ? INT : y, e.line), UNK);
 
+    if (n === "next" && A?.k === "comp") {
+      if (!this.final) this.inferGens(A);
+      const el = this.ty(A.elt), d = a[1], t = !d ? el : join(el, this.ty(d), e.line);
+      const find = () => `'next: { ${this.loops(A.gens, () => `break 'next Some(${this.own(A.elt, strip(t))});`)} None }`;
+      return val(t, () => !d ? `${find()}.expect("StopIteration: ")` : t.t === "opt" ? (d.k === "none" ? find() : `${find()}.or(${this.own(d, t)})`) : `${find()}.unwrap_or_else(|| ${this.own(d, t)})`);
+    }
     if (this.py) {
       const r = this.pyCall(e, n, val, flex, sv, T, numT);
       if (r) return r;
@@ -1353,12 +1395,12 @@ class Transpiler {
         if (!A) return flex(n === "set" ? { t: "set", e: UNK } : list(UNK), () => n === "set" ? "Set::default()" : "Vec::new()");
         const key = e.kw.key ?? null, rev = e.kw.reverse;
         if (rev && rev.k !== "bool") this.no("sorted(reverse=<variable>)", e.line);
-        const it = this.iter(A), el = this.shapeType(it.shape);
+        const src = n === "reversed" ? e : A, it = this.iter(src), el = this.shapeType(it.shape);
         if (n === "tuple") this.no("tuple() of variable length", e.line);
         if (!this.final && key && n === "sorted") this.cmpBy(el, key, false, e.line);
         const t: Type = n === "set" ? { t: "set", e: el } : list(el);
         return val(t, () => {
-          const c = `${this.chain(this.iter(A))}${this.ownItem(it.shape, it.root === "&str")}.collect::<${n === "set" ? "Set<_>" : "Vec<_>"}>()`;
+          const c = `${this.chain(this.iter(src))}${this.ownItem(it.shape, it.root === "&str")}.collect::<${n === "set" ? "Set<_>" : "Vec<_>"}>()`;
           if (n !== "sorted") return c;
           return `{ let mut v = ${c}; ${this.sortCall("v", el, key, rev?.k === "bool" && rev.v, e.line)}; v }`;
         });
@@ -1374,6 +1416,12 @@ class Transpiler {
         const f = A && dotted(A), v: Type | undefined = ({ int: INT, float: FLOAT, str: STR, list: list(UNK), set: { t: "set", e: UNK }, dict: { t: "dict", k: UNK, v: UNK } } as any)[f ?? ""];
         if (!v) this.no("defaultdict with a custom factory", e.line);
         return flex({ t: "dict", k: UNK, v, d: "default" }, () => "Dict::default()");
+      }
+      case "collections.deque": {
+        if (a.length > 1 || e.kw.maxlen) this.no("deque with a maximum length", e.line);
+        if (!A) return flex({ t: "list", e: UNK, dq: true }, () => "std::collections::VecDeque::new()");
+        const it = this.iter(A);
+        return val({ t: "list", e: this.shapeType(it.shape), dq: true }, () => `${this.chain(this.iter(A))}${this.ownItem(it.shape, it.root === "&str")}.collect::<std::collections::VecDeque<_>>()`);
       }
       case "collections.Counter": {
         if (!A) return flex({ t: "dict", k: UNK, v: INT, d: "counter" }, () => "Dict::default()");
@@ -1654,8 +1702,14 @@ class Transpiler {
       return null;
     }
     if (t.t === "list") {
-      const grow = (x: Type) => { if (!this.final) this.into(recv, list(join(t.e, x, e.line))); };
+      const grow = (x: Type) => { if (!this.final) this.into(recv, { ...t, e: join(t.e, x, e.line) }); };
       const LEN = () => `${this.place(recv)}.len()`;
+      if (t.dq) switch (m) {
+        case "append": case "appendleft": grow(this.ty(A)); return val(NONE, () => { const v = this.own(A, t.e); return `${M()}.push_${m === "append" ? "back" : "front"}(${v})`; });
+        case "pop": case "popleft": return val(t.e, () => `${M()}.pop_${m === "pop" ? "back" : "front"}().expect("IndexError: pop from an empty deque")`);
+        case "extend": case "clear": case "count": case "copy": break;
+        default: this.no(`deque.${m}()`, e.line);
+      }
       switch (`${py ? "" : "js."}${m}`) {
         case "append": case "js.push":
           if (a.length !== 1) this.no("push() with several arguments", e.line);
@@ -1691,7 +1745,7 @@ class Transpiler {
         case "js.slice": return this.info({ k: "slice", e: recv, lo: A ?? null, hi: a[1] ?? null, step: null, line: e.line });
         case "js.concat": { const t2 = join(t, this.ty(A), e.line); return val(t2, () => `{ let mut v = ${this.own(recv, t2)}; v.extend(${this.own(A, t2)}); v }`); }
         case "js.fill": grow(this.ty(A)); return val(NONE, () => `${M()}.fill(${this.own(A, t.e)})`);
-        case "js.entries": return this.info({ k: "call", fn: { k: "name", id: "enumerate" }, args: [recv], kw: {} });
+        case "js.entries": return this.info({ k: "call", fn: { k: "name", id: "#enumerate" }, args: [recv], kw: {} });
       }
       return null;
     }
@@ -1813,16 +1867,34 @@ class Transpiler {
       if (b.t === "dict") { this.hashable(b.k); return `${this.mutPlace(target.e)}.insert(${this.own(target.i, b.k)}, ${code});`; }
       if (b.t === "list") {
         const m = this.mutPlace(target.e), i = this.idx(target.i, `${this.place(target.e)}.len()`);
-        return i.includes("len()") ? `{ let at__ = ${i}; ${m}[at__] = ${code}; }` : `${m}[${i}] = ${code};`;
+        const { pre, at } = hoist(`${m}[${i}]`);
+        return pre.length ? `{ ${pre.join(" ")} ${at} = ${code}; }` : `${at} = ${code};`;
       }
     }
     return this.no(`assignment to ${target.k} of ${show(t)}`, target.line);
   }
 
+  /** Loops, and the labelled blocks inside them, around the current statement. */
+  private nest: { loop: boolean; label?: string }[] = [];
   stmt(s: Stmt): string[] {
+    const loop = s.k === "for" || s.k === "while";
+    if (!loop && !(s.k === "if" && s.label)) return this.plain(s);
+    const at: { loop: boolean; label?: string } = { loop };
+    this.nest.push(at);
+    const out = this.plain(s);
+    this.nest.pop();
+    if (at.label) { const i = out.findIndex((l) => /^(for|while|loop)\b/.test(l)); out[i] = `${at.label}: ${out[i]}`; }
+    return out;
+  }
+  plain(s: Stmt): string[] {
     switch (s.k) {
       case "pass": return [];
-      case "break": case "continue": return [`${s.k};`];
+      case "break": case "continue": {
+        // Rust wants a label on a jump that crosses a labelled block
+        const up = this.nest.findLast((n) => n.loop);
+        if (!s.label && up && !this.nest.at(-1)!.loop) up.label ??= `'outer_${s.line ?? 0}`;
+        return [`${s.k}${s.label ? ` ${s.label}` : up && !this.nest.at(-1)!.loop ? ` ${up.label}` : ""};`];
+      }
       case "expr": {
         if (s.e.k === "call" && s.e.fn.k === "attr" && !this.py && ["sort", "reverse"].includes(s.e.fn.name) && strip(this.ty(s.e.fn.e)).t === "list" && this.info(s.e.fn.e).place) {
           const el = (strip(this.ty(s.e.fn.e)) as any).e, m = this.mutPlace(s.e.fn.e);
@@ -1850,9 +1922,9 @@ class Transpiler {
       case "assign": return this.assign(s);
       case "aug": return this.aug(s);
       case "if": {
-        const out = [`if ${this.truthy(s.test)} {`, ...this.genBlock(s.body)];
+        const out = [s.label ? `${s.label}: {` : `if ${this.truthy(s.test)} {`, ...this.genBlock(s.body)];
         if (s.orelse.length) {
-          if (s.orelse.length === 1 && s.orelse[0].k === "if" && !this.decls.has(s.orelse[0])) { const el = this.gen(s.orelse[0]); return [...out, `} else ${el[0]}`, ...el.slice(1)]; }
+          if (s.orelse.length === 1 && s.orelse[0].k === "if" && !s.orelse[0].label && !this.decls.has(s.orelse[0])) { const el = this.gen(s.orelse[0]); return [...out, `} else ${el[0]}`, ...el.slice(1)]; }
           out.push("} else {", ...this.genBlock(s.orelse));
         }
         return [...out, "}"];
@@ -1897,8 +1969,11 @@ class Transpiler {
       const conv = strs ? "it.to_string()" : shape.m === "ref" ? (isCopy(shape.t) ? "*it" : "it.clone()") : "it";
       return [`for it in ${code} {`, `${ident(n)} = ${this.coerce(conv, shape.t, t)};`, ...this.genBlock(s.body), "}"];
     }
+    // a variable that the body gives a new value has to own the first one as well
+    this.rebound = new Set(names.filter((n) => assigns(s.body, n)));
     const b = this.bind(s.target, shape, strs);
-    for (const n of names) { this.letAt.set(n, s); if (this.multi.has(n)) this.needMut.add(n); }
+    for (const n of names) { this.letAt.set(n, s); if (this.rebound.has(n) || this.mutated.has(n)) this.needMut.add(n); }
+    this.rebound = new Set();
     return [`for ${b.pat} in ${code} {`, ...b.pre, ...this.genBlock(s.body), "}"];
   }
   scopedFor = new Map<Stmt, Set<string>>();
@@ -1956,8 +2031,10 @@ class Transpiler {
       if (value.k === "tuple" || (value.k === "list" && vt.t === "list")) code = `(${(value as any).els.map((x: Expr, i: number) => this.own(x, ts[i])).join(", ")})`;
       else if (vt.t === "tuple") code = this.own(value, { t: "tuple", es: ts });
       else if (vt.t === "list") {
-        pre = [`let parts = ${this.own(value)};`, `assert!(parts.len() == ${names.length}, "ValueError: expected ${names.length} values to unpack");`];
-        code = `(${names.map((_, i) => this.coerce(isCopy(vt.e) ? `parts[${i}]` : `parts[${i}].clone()`, vt.e, ts[i])).join(", ")})`;
+  // JavaScript ignores extra values; a missing one is undefined, which only an optional variable can hold
+        const need = this.py ? names.length : ts.reduce((n, t, i) => t.t === "opt" ? n : i + 1, 0);
+        pre = [`let parts = ${this.own(value)};`, ...(need || this.py ? [`assert!(parts.len() ${this.py ? "==" : ">="} ${need}, "ValueError: expected ${need} values to unpack");`] : [])];
+        code = `(${names.map((_, i) => ts[i].t === "opt" && !this.py ? `parts.get(${i}).cloned()${vt.e.t === "opt" ? ".flatten()" : ""}` : this.coerce(isCopy(vt.e) ? `parts[${i}]` : `parts[${i}].clone()`, vt.e, ts[i])).join(", ")})`;
       } else return this.no(`cannot unpack ${show(vt)}`, s.line);
       if (letAll) {
         names.forEach((x: any) => { if (x.id === "_") return; this.kinds.set(x.id, "own"); this.letAt.set(x.id, s); if (this.multi.has(x.id)) this.needMut.add(x.id); });
@@ -2011,7 +2088,8 @@ class Transpiler {
       if (b.t === "dict" && t.t === "str" && op === "+") return ["{", `let v = ${this.own(value, STR)};`, `${b.d ? this.slot(target.e, b, target.i) : this.mutPlace(target)}.push_str(&v);`, "}"];
       if (b.t === "list" && plain) {
         const m = this.mutPlace(target.e), i = this.idx(target.i, `${this.place(target.e)}.len()`), x = rhs();
-        return i.includes("len()") ? ["{", `let at__ = ${i};`, `${m}[at__] ${op}= ${x};`, "}"] : [`${m}[${i}] ${op}= ${x};`];
+        const { pre, at } = hoist(`${m}[${i}]`);
+        return pre.length ? ["{", ...pre, `${at} ${op}= ${x};`, "}"] : [`${at} ${op}= ${x};`];
       }
     }
     if (plain) return [`${target.k === "name" ? ident(target.id) : this.mutPlace(target)} ${op}= ${rhs()};`];
@@ -2022,7 +2100,7 @@ class Transpiler {
   rust(t: Type): string {
     switch (t.t) {
       case "int": return "i64"; case "float": return "f64"; case "bool": return "bool"; case "str": return "String"; case "char": return "char"; case "none": return "()";
-      case "list": return `Vec<${this.rust(t.e)}>`;
+      case "list": return `${t.dq ? "std::collections::VecDeque" : "Vec"}<${this.rust(t.e)}>`;
       case "set": this.hashable(t.e); return `Set<${this.rust(t.e)}>`;
       case "dict": this.hashable(t.k); return `Dict<${this.rust(t.k)}, ${this.rust(t.v)}>`;
       case "tuple": return `(${t.es.map((x) => this.rust(x)).join(", ")}${t.es.length === 1 ? "," : ""})`;

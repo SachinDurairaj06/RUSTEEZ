@@ -4,7 +4,7 @@ export type Lang = "python" | "js";
 
 export type Type =
   | { t: "unk" | "int" | "float" | "bool" | "str" | "char" | "none" | "regex" | "match" }
-  | { t: "list"; e: Type }
+  | { t: "list"; e: Type; /** a deque */ dq?: true }
   | { t: "set"; e: Type }
   | { t: "dict"; k: Type; v: Type; /** default: defaultdict, counter: Counter, map: JS Map */ d?: "default" | "counter" | "map" }
   | { t: "tuple"; es: Type[] }
@@ -47,12 +47,12 @@ export type Stmt = Node & (
   | { k: "aug"; op: string; target: Expr; value: Expr }
   | { k: "expr"; e: Expr }
   | { k: "return"; e: Expr | null }
-  | { k: "if"; test: Expr; body: Stmt[]; orelse: Stmt[] }
+  | { k: "if"; test: Expr; body: Stmt[]; orelse: Stmt[]; /** a block that a labelled `break` leaves: how for/else is spelled */ label?: string }
   | { k: "while"; test: Expr; body: Stmt[] }
   | { k: "for"; target: Expr; iter: Expr; body: Stmt[] }
   | { k: "with"; e: Expr; as: string; body: Stmt[] }
   | { k: "raise"; name: string; msg: Expr | null }
-  | { k: "break" | "continue" | "pass" }
+  | { k: "break" | "continue" | "pass"; label?: string }
   | { k: "other"; what: string; kids: Expr[]; bodies: Stmt[][] }
 );
 

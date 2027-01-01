@@ -1,6 +1,7 @@
 // Runs every kernel in Node and through the compiled port, and reports any difference as JSON.
 import { createRequire } from "node:module";
 import { isDeepStrictEqual } from "node:util";
+import * as idioms from "./idioms.ts";
 import * as kernels from "./kernels.ts";
 
 const port = createRequire(import.meta.url)(process.argv[2]);
@@ -32,9 +33,10 @@ const CASES: Record<string, any[][]> = {
 const call = (f: Function, args: any[]) => { try { return { value: f(...args) }; } catch { return { threw: true }; } };
 const bad: string[] = [];
 let calls = 0;
-for (const [name, runs] of Object.entries(CASES)) for (const args of runs) {
+const all = [...Object.entries(CASES), ...Object.entries(idioms.CASES).filter(([name]) => !idioms.REFUSED.includes(name))];
+for (const [name, runs] of all) for (const args of runs) {
   calls++;
-  const a = call((kernels as any)[name], args), b = call(port[name], args);
+  const a = call(({ ...idioms, ...kernels } as any)[name], args), b = call(port[name], args);
   // -0 and 0 are the same number to every comparison JavaScript code can make except Object.is
   if (!isDeepStrictEqual(JSON.parse(JSON.stringify(a, num)), JSON.parse(JSON.stringify(b, num)))) bad.push(`${name}(${JSON.stringify(args)}): Node ${JSON.stringify(a, num)} | Rust ${JSON.stringify(b, num)}`);
 }

@@ -66,6 +66,18 @@ def ann(n):
     return {"t": "other", "name": ast.unparse(n)}
 
 
+def label_breaks(body, label):
+    """Point the breaks of this loop, not those of loops inside it, at `label`."""
+    n = 0
+    for s in body:
+        if s["k"] == "break" and "label" not in s:
+            s["label"] = label
+            n += 1
+        elif s["k"] in ("if", "with"):
+            n += label_breaks(s["body"], label) + label_breaks(s.get("orelse", []), label)
+    return n
+
+
 class Conv:
     def __init__(self):
         self.used = set()
@@ -238,10 +250,17 @@ class Conv:
             return [{"k": "return", "e": self.e(n.value) if n.value else None}]
         if t is ast.If:
             return [{"k": "if", "test": self.e(n.test), "body": self.body(n.body), "orelse": self.body(n.orelse)}]
-        if t is ast.While and not n.orelse:
-            return [{"k": "while", "test": self.e(n.test), "body": self.body(n.body)}]
-        if t is ast.For and not n.orelse:
-            return [{"k": "for", "target": self.e(n.target), "iter": self.e(n.iter), "body": self.body(n.body)}]
+        if t in (ast.While, ast.For):
+            loop = dict(k="while", test=self.e(n.test), body=self.body(n.body)) if t is ast.While else \
+                dict(k="for", target=self.e(n.target), iter=self.e(n.iter), body=self.body(n.body))
+            if not n.orelse:
+                return [loop]
+            loop["line"] = n.lineno
+            label = f"'loop_{n.lineno}"
+            if not label_breaks(loop["body"], label):
+                return [loop, *self.body(n.orelse)]
+            # `break` leaves the block that holds the loop and its else branch
+            return [dict(k="if", label=label, test=dict(k="bool", v=True, line=n.lineno), body=[loop, *self.body(n.orelse)], orelse=[])]
         if t is ast.Break:
             return [{"k": "break"}]
         if t is ast.Continue:
@@ -265,8 +284,7 @@ class Conv:
             return [{"k": "with", "e": self.e(it.context_expr), "as": it.optional_vars.id, "body": self.body(n.body)}]
         names = {ast.Try: "try/except", ast.FunctionDef: "nested function", ast.ClassDef: "nested class",
                  ast.With: "with block", ast.AsyncFor: "async for", ast.AsyncWith: "async with", ast.Global: "global",
-                 ast.Nonlocal: "nonlocal", ast.Delete: "del", ast.For: "for/else",
-                 ast.While: "while/else", ast.Match: "match"}
+                 ast.Nonlocal: "nonlocal", ast.Delete: "del", ast.Match: "match"}
         if t is ast.Delete and all(isinstance(x, ast.Subscript) and not isinstance(x.slice, ast.Slice) for x in n.targets):
             # `del d[k]` is `d.pop(k)` without the value, for dicts and lists alike
             return [dict(k="expr", line=n.lineno, e=dict(k="call", line=n.lineno, args=[self.e(x.slice)], kw={},

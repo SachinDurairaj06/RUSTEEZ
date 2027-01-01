@@ -3,6 +3,7 @@ import importlib
 import json
 import sys
 
+import idioms
 import kernels
 
 INF, NAN = float("inf"), float("nan")
@@ -75,15 +76,15 @@ def call(f, args):
 
 port = importlib.import_module(sys.argv[1])
 bad, n = [], 0
-for name, runs in CASES.items():
+for mod, name, runs in [(m, k, v) for m, cases in ((kernels, CASES), (idioms, idioms.CASES)) for k, v in cases.items() if k not in idioms.REFUSED]:
     for args in runs:
         n += 1
-        a = KNOWN.get(f"{name}{args!r}") or call(getattr(kernels, name), args)
+        a = KNOWN.get(f"{name}{args!r}") or call(getattr(mod, name), args)
         try:
             b = call(getattr(port, name), args)
         except BaseException as e:
             b = type(e).__name__
         if a != b:
             bad.append(f"{name}{args!r}: Python {a} | Rust {b}")
-missing = [k for k in vars(kernels) if callable(getattr(kernels, k)) and getattr(getattr(kernels, k), "__module__", "") == "kernels" and k not in CASES]
+missing = [k for m, cases in ((kernels, CASES), (idioms, idioms.CASES)) for k, v in vars(m).items() if getattr(v, "__module__", "") == m.__name__ and k not in cases]
 print(json.dumps({"calls": n, "bad": bad, "missing": missing}))

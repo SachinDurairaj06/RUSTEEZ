@@ -1,11 +1,12 @@
 // JS/TS frontend: Babel AST -> IR. Block scopes are flattened by renaming, so each IR name is one variable.
 import { parse, parseExpression } from "@babel/parser";
-import type { Expr, Func, Module, Stmt, Type } from "./ir.ts";
+import type { RecordDef, Expr, Func, Module, Stmt, Type } from "./ir.ts";
 
 type N = any;
 const other = (what: string, kids: Expr[] = [], bodies: Stmt[][] = []): any => ({ k: "other", what, kids, bodies });
 const num = (v: number): Expr => ({ k: "num", v: String(v), float: !Number.isInteger(v) });
-const call = (fn: string, ...args: Expr[]): Expr => ({ k: "call", fn: { k: "name", id: fn }, args, kw: {} });
+/** A call to an engine helper. The `#` keeps it apart from a function the project itself calls `range`. */
+const call = (fn: string, ...args: Expr[]): Expr => ({ k: "call", fn: { k: "name", id: `#${fn}` }, args, kw: {} });
 const method = (e: Expr, name: string, ...args: Expr[]): Expr => ({ k: "call", fn: { k: "attr", e, name }, args, kw: {} });
 const isFn = (n: N) => n?.type === "ArrowFunctionExpression" || n?.type === "FunctionExpression";
 
@@ -39,11 +40,15 @@ export function tsType(n: N): Type | null {
     case "TSTypeLiteral": {
       const ix = n.members.find((m: N) => m.type === "TSIndexSignature");
       if (ix && n.members.length === 1) return { t: "dict", k: { t: "str" }, v: tsType(ix.typeAnnotation)! };
-      return { t: "other", name: "inline object type" };
+      const shape = propertyTypes(n.members);
+      return { t: "other", name: "inline object type", ...(shape ? { fields: shape } : {}) } as Type;
     }
   }
   return { t: "other", name: n.type.replace(/^TS/, "") };
 }
+
+const propertyTypes = (ms: N[]): RecordDef["fields"] | null => ms.every((x) => x.type === "TSPropertySignature" && x.key.type === "Identifier")
+  ? ms.map((x) => { const a = tsType(x.typeAnnotation); return { name: x.key.name, ann: x.optional && a ? { t: "opt", e: a } as Type : a }; }) : null;
 
 /** The shape of an inline object type is inferred from the objects that are stored instead. */
 const settled = (t: Type | null): Type | null => t && JSON.stringify(t).includes("inline object type") ? null : t;
@@ -121,6 +126,7 @@ class Conv {
         case "filter": return ps[0]?.k === "name" ? over(ps, ps[0], [body], "list") : other("filter pattern", [obj, body]);
         case "some": return call("any", over(ps, body, [], "gen"));
         case "every": return call("all", over(ps, body, [], "gen"));
+        case "find": if (ps[0]?.k === "name") return call("next", over(ps, ps[0], [body], "gen"), { k: "none" });
       }
       return other(`.${name}() callback`, [obj, body]);
     });
@@ -176,6 +182,8 @@ class Conv {
       case "ObjectExpression": {
         if (!n.properties.length) return { k: "dict", keys: [], vals: [] };
         const ok = n.properties.every((p: N) => p.type === "ObjectProperty" && !p.computed && p.key.type === "Identifier");
+        if (!ok && n.properties.every((p: N) => p.type === "ObjectProperty" && !p.computed && (p.key.type === "Identifier" || p.key.type === "StringLiteral")))
+          return { k: "dict", keys: n.properties.map((p: N) => ({ k: "str", v: p.key.name ?? p.key.value })), vals: n.properties.map((p: N) => this.e(p.value)) };
         if (!ok) return other("object literal with spread, methods or computed keys", n.properties.map((p: N) => p.value ?? p.argument).filter(Boolean).map((x: N) => this.e(x)));
         return { k: "record", fields: n.properties.map((p: N) => ({ name: p.key.name, e: this.e(p.value) })) };
       }
@@ -392,8 +400,7 @@ export function parseJs(file: string, source: string): Module {
     ast = parse(source, { sourceType: "unambiguous", allowReturnOutsideFunction: true, errorRecovery: false, plugins: [ts ? "typescript" : "flow", ...(/x$|\.js$/.test(file) ? ["jsx"] : [])] as any });
   } catch (err: any) { return { ...m, error: `SyntaxError: ${err.message}` }; }
   const c = new Conv();
-  const fields = (ms: N[]) => ms.every((x) => x.type === "TSPropertySignature" && x.key.type === "Identifier")
-    ? ms.map((x) => { const a = tsType(x.typeAnnotation); return { name: x.key.name, ann: x.optional && a ? { t: "opt", e: a } as Type : a }; }) : null;
+  const fields = propertyTypes;
   const visit = (n: N, outer: N, exported: boolean) => {
     switch (n.type) {
       case "ExportNamedDeclaration": case "ExportDefaultDeclaration": if (n.declaration) visit(n.declaration, n, true); return;
@@ -427,5 +434,17 @@ export function parseJs(file: string, source: string): Module {
     }
   };
   for (const n of ast.program.body) visit(n, n, false);
+  // inline object types of parameters and interface fields become records of their own
+  const named = (t: Type | null): Type | null => t && JSON.parse(JSON.stringify(t), (_k, v) => {
+    if (v?.t !== "other" || !v.fields) return v;
+    const old = m.records.find((r) => JSON.stringify(r.fields) === JSON.stringify(v.fields));
+    if (old) return { t: "rec", name: old.name };
+    let name = "Item" + v.fields.slice(0, 3).map((f: { name: string }) => f.name[0].toUpperCase() + f.name.slice(1)).join("");
+    while (m.records.some((r) => r.name === name)) name += "X";
+    m.records.push({ name, fields: v.fields });
+    return { t: "rec", name };
+  });
+  for (const r of [...m.records]) for (const f of r.fields) f.ann = named(f.ann);
+  for (const f of [...m.funcs, ...m.classes.flatMap((x) => x.methods)]) for (const p of f.params) p.ann = named(p.ann);
   return m;
 }
