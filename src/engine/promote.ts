@@ -2,7 +2,7 @@
 import { TEST_RE } from "./parse.ts";
 import type { Module } from "./ir.ts";
 import { MAIN, fnId, transpile } from "./transpile.ts";
-import { PROFILE, RT, deps, format, recordsFile, type Files } from "./crate.ts";
+import { ALLOW, PROFILE, RT, deps, format, recordsFile, type Files } from "./crate.ts";
 import { sourceOf } from "./rustify.ts";
 import { snake } from "./types.ts";
 
@@ -96,7 +96,7 @@ export async function promote(all: Module[], project: string): Promise<Promotion
   const files = await format({
     "Cargo.toml": `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n${deps(t)}\n${PROFILE}`,
     "src/main.rs": mainCode,
-    "src/lib.rs": `//! \`${project}\` promoted to Rust by RUSTEEZ.\n${lang === "js" ? "#![allow(non_snake_case, unused_assignments)] // locals keep their JavaScript names\n" : ""}${[...modules.keys()].map((m) => `pub mod ${m};`).join("\n")}\n${t.records.length ? "pub mod records;\n" : ""}pub mod rt;\n`,
+    "src/lib.rs": `//! \`${project}\` promoted to Rust by RUSTEEZ.\n${ALLOW}\n${lang === "js" ? "#![allow(non_snake_case)] // locals keep their JavaScript names\n" : ""}${[...modules.keys()].map((m) => `pub mod ${m};`).join("\n")}\n${t.records.length ? "pub mod records;\n" : ""}pub mod rt;\n`,
     ...Object.fromEntries([...modules].map(([m, c]) => [`src/${m}.rs`, c])),
     ...(t.records.length ? { "src/records.rs": recordsFile(t.records, "none") } : {}),
     "src/rt.rs": RT,

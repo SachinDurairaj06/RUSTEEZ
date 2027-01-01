@@ -95,6 +95,7 @@ for (const demo of ["ml-pipeline", "log-analytics", "ts-search", "access-report"
     const { modules } = await fromFolder(join(import.meta.dirname, "../demos", demo)), p = await promote(modules, demo);
     const whole = await compile(`rz_all_${p.name}`, p.files, "check");
     assert.equal(whole.status, "ok", whole.output);
+    assert.equal(whole.output, "", "generated code compiles without warnings");
     const ids = inspect(modules, analyze(modules), transpile(modules)).components.filter((c) => c.portable).map((c) => c.id);
     for (const ext of [".py", ".ts"]) {
       const mine = ids.filter((i) => i.split("::")[0].endsWith(ext));
@@ -102,6 +103,7 @@ for (const demo of ["ml-pipeline", "log-analytics", "ts-search", "access-report"
       const r = await rustify(modules, mine), c = await compile(`rz_ffi_${p.name}`, r.files, "check");
       assert.deepEqual(r.blocked, []);
       assert.equal(c.status, "ok", c.output);
+      assert.equal(c.output, "", "generated code compiles without warnings");
     }
   });
 }
