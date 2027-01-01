@@ -264,6 +264,10 @@ class Conv:
                  ast.With: "with block", ast.AsyncFor: "async for", ast.AsyncWith: "async with", ast.Global: "global",
                  ast.Nonlocal: "nonlocal", ast.Assert: "assert", ast.Delete: "del", ast.For: "for/else",
                  ast.While: "while/else", ast.Match: "match"}
+        if t is ast.Delete and all(isinstance(x, ast.Subscript) and not isinstance(x.slice, ast.Slice) for x in n.targets):
+            # `del d[k]` is `d.pop(k)` without the value, for dicts and lists alike
+            return [dict(k="expr", line=n.lineno, e=dict(k="call", line=n.lineno, args=[self.e(x.slice)], kw={},
+                         fn=dict(k="attr", name="pop", e=self.e(x.value), line=n.lineno))) for x in n.targets]
         return [self.ostmt(n, names.get(t, t.__name__))]
 
     def ostmt(self, n, what):

@@ -277,6 +277,7 @@ class Transpiler {
       return;
     }
     if (e.k === "slice") { this.into(e.e, t); return; }
+    if (e.k === "call" && e.fn.k === "attr" && e.fn.name === "setdefault" && e.args.length === 2) { this.into(e.fn.e, { t: "dict", k: this.ty(e.args[0]), v: t }); return; }
     if (e.k === "index") {
       const b = strip(this.ty(e.e));
       if (b.t === "dict") this.into(e.e, { ...b, k: join(b.k, this.ty(e.i)), v: join(b.v, t) });
@@ -571,7 +572,7 @@ class Transpiler {
         if (b.t === "dict" && ["items", "keys", "values", "entries"].includes(m)) return this.dictIter(recv, b, m, G);
         if (b.t === "str" && m === "split" && this.py) return { shape: { m: "val", t: { t: "str" } }, code: G(() => `${this.srecv(recv)}.split_whitespace()`), root: "&str" };
       }
-      if (e.fn.k === "attr" && this.py && e.fn.name === "split" && a.length === 1 && strip(this.ty(e.fn.e)).t === "str") {
+      if (e.fn.k === "attr" && this.py && e.fn.name === "split" && a.length === 1 && a[0].k === "str" && a[0].v !== "" && strip(this.ty(e.fn.e)).t === "str") {
         const recv = e.fn.e;
         return { shape: val(STR), code: G(() => `${this.srecv(recv)}.split(${this.pat(a[0])})`), root: "&str" };
       }
@@ -889,7 +890,7 @@ class Transpiler {
         return val(INT, () => this.py ? `${n(l, INT)} * ${n(r, INT)}` : `rt::js_mul(${bare(n(l, INT))}, ${bare(n(r, INT))})`);
       case "/": return F2((x, y) => !this.py || nz ? `${x} / ${y}` : `rt::truediv(${bare(x)}, ${bare(y)})`);
       case "//":
-        if (fl) return F2((x, y) => `rt::truediv(${bare(x)}, ${bare(y)}).floor()`);
+        if (fl) return F2((x, y) => `rt::ffloordiv(${bare(x)}, ${bare(y)})`);
         return val(INT, () => nz && this.nonneg(l) && this.nonneg(r) ? `${n(l, INT)} / ${n(r, INT)}` : `rt::floordiv(${bare(n(l, INT))}, ${bare(n(r, INT))})`);
       case "%":
         if (fl) return F2((x, y) => this.py ? `rt::fmodulo(${bare(x)}, ${bare(y)})` : `${x} % ${y}`);
@@ -1094,7 +1095,7 @@ class Transpiler {
     if (t.t === "str") {
       if (e.step) return val(STR, () => `${this.srecv(e.e)}.chars().rev().collect::<String>()`);
       return val(STR, () => e.e.k === "name" && this.chars.has(e.e.id)
-        ? (this.py ? `${ident(e.e.id)}_ch[rt::bounds(${o(e.lo)}, ${o(e.hi)}, ${ident(e.e.id)}_ch.len())].iter().collect::<String>()` : `String::from_utf16_lossy(&${ident(e.e.id)}_ch[rt::bounds(${o(e.lo)}, ${o(e.hi)}, ${ident(e.e.id)}_ch.len())])`)
+        ? (this.py ? `${ident(e.e.id)}_ch[rt::bounds(${o(e.lo)}, ${o(e.hi)}, ${ident(e.e.id)}_ch.len())].iter().collect::<String>()` : `rt::utf16(&${ident(e.e.id)}_ch[rt::bounds(${o(e.lo)}, ${o(e.hi)}, ${ident(e.e.id)}_ch.len())])`)
         : `rt::${this.py ? "py" : "js"}_slice(${this.sref(e.e)}, ${o(e.lo)}, ${o(e.hi)})`);
     }
     this.no(`slicing ${show(t)}`, e.line);
@@ -1466,15 +1467,21 @@ class Transpiler {
   jsCall(e: Extract<Expr, { k: "call" }>, n: string, val: (t: Type, g: (w: Type) => string) => Info, flex: typeof val, sv: (s: () => string) => Info, T: (x: Expr) => Type, numT: () => Type): Info | null {
     const a = e.args, A = a[0];
     if (n.startsWith("Math.")) {
-      const f = n.slice(5);
+      const f = n.slice(5), sp = A as any;
+      if ((f === "max" || f === "min") && a.length === 1 && sp.k === "other" && sp.what === "spread") {
+        const xs = sp.kids[0] as Expr, t = T(xs), num = t.t === "list" && (t.e.t === "int" || t.e.t === "float");
+        if (!num && t.t !== "unk") this.no(`Math.${f}() of ${show(t)}`, e.line);
+        return val(FLOAT, () => `${this.place(xs)}.iter().fold(${f === "max" ? "f64::NEG_INFINITY" : "f64::INFINITY"}, |a, b| rt::js_${f}(a, *b${(t as any).e.t === "int" ? " as f64" : ""}))`);
+      }
       a.forEach((x) => { if (!["int", "float", "unk"].includes(T(x).t)) this.no(`${n}() of ${show(T(x))}`, e.line); if (T(x).t === "unk") this.into(x, FLOAT); });
       if (MATH1[f]) return val(FLOAT, () => `${paren(this.float(A))}.${MATH1[f]}()`);
       const t = a.length ? numT() : FLOAT;
       switch (f) {
         case "log": return val(FLOAT, () => `${paren(this.float(A))}.ln()`);
         case "abs": return val(t, () => `${paren(this.own(A, t))}.abs()`);
-        case "floor": case "ceil": case "trunc": return val(INT, () => t.t === "int" ? this.int(A) : `${paren(this.float(A))}.${f}() as i64`);
-        case "round": return val(INT, () => t.t === "int" ? this.int(A) : `rt::js_round(${this.float(A)}) as i64`);
+        case "floor": case "ceil": case "trunc": return val(INT, () => t.t === "int" ? this.int(A) : `rt::js_int(${paren(this.float(A))}.${f}())`);
+        case "round": return val(INT, () => t.t === "int" ? this.int(A) : `rt::js_int(rt::js_round(${this.float(A)}))`);
+        case "sign": return val(FLOAT, () => `rt::js_sign(${this.float(A)})`);
         case "pow": case "atan2": case "hypot": if (a.length === 2) return val(FLOAT, () => `${paren(this.float(A))}.${f === "pow" ? "powf" : f}(${this.float(a[1])})`); break;
         case "imul": return val(INT, () => `(${this.i32(A)}).wrapping_mul(${this.i32(a[1])}) as i64`);
         case "min": case "max":
@@ -1579,7 +1586,7 @@ class Transpiler {
           if (!py && A?.k === "regex") { const r = this.regex(A); if (r.groups) this.no("split() with groups", e.line); return val(list(STR), () => `${r.name()}.split(${this.sref(recv)}).map(str::to_string).collect::<Vec<_>>()`); }
           if (!py) return val(list(STR), () => A ? `rt::js_split(${this.sref(recv)}, ${this.sref(A)})` : `vec![${this.own(recv, STR)}]`);
           const max = a[1] ?? e.kw.maxsplit;
-          return val(list(STR), () => !A ? `${S()}.split_whitespace().map(str::to_string).collect::<Vec<_>>()` : max ? `${S()}.splitn(${paren(this.int(max))} as usize + 1, ${this.pat(A)}).map(str::to_string).collect::<Vec<_>>()` : `${S()}.split(${this.pat(A)}).map(str::to_string).collect::<Vec<_>>()`);
+          return val(list(STR), () => !A ? `${S()}.split_whitespace().map(str::to_string).collect::<Vec<_>>()` : max?.k === "num" && A.k === "str" && A.v ? `${S()}.splitn(${Number(max.v) + 1}, ${this.pat(A)}).map(str::to_string).collect::<Vec<_>>()` : max || !(A.k === "str" && A.v) ? `rt::split(${this.sref(recv)}, ${this.sref(A)}, ${max ? this.int(max) : "-1"})` : `${S()}.split(${this.pat(A)}).map(str::to_string).collect::<Vec<_>>()`);
         }
         case "splitlines": case "readlines": if (m === "readlines") this.no("readlines()", e.line); return val(list(STR), () => `rt::splitlines(${this.sref(recv)})`);
         case "read": return val(STR, () => this.own(recv, STR));
@@ -1593,9 +1600,11 @@ class Transpiler {
         case "zfill": return val(STR, () => `rt::zfill(${this.sref(recv)}, ${this.int(A)})`);
         case "ljust": case "rjust": if (a.length > 1) this.no(`${m}() with a fill character`, e.line); return val(STR, () => `format!("{:${m === "ljust" ? "<" : ">"}w$}", ${this.sref(recv)}, w = rt::count(${this.int(A)}))`);
         case "js.charCodeAt": return val(INT, () => recv.k === "name" && this.chars.has(recv.id) ? `${ident(recv.id)}_ch[${A ? this.idx(A, "0") : "0"}] as i64` : t.t === "char" ? `${paren(this.own(recv, CHAR))} as i64` : `${S()}.encode_utf16().nth(${A ? this.idx(A, "0") : "0"}).expect("RangeError: index out of range") as i64`);
-        case "js.charAt": return this.info({ k: "index", e: recv, i: A ?? lit(0), line: e.line });
+        case "js.charAt": return val(STR, () => recv.k === "name" && this.chars.has(recv.id) ? `${ident(recv.id)}_ch.get(${paren(A ? this.int(A) : "0")} as usize).map(|u| rt::unit(*u).to_string()).unwrap_or_default()` : `rt::js_char_at(${this.sref(recv)}, ${A ? this.int(A) : "0"})`);
         case "js.slice": return this.info({ k: "slice", e: recv, lo: A ?? null, hi: a[1] ?? null, step: null, line: e.line });
-        case "js.substring": if (!a.every((x) => this.nonnegSoon(x))) this.no("substring() with possibly negative bounds", e.line); return this.info({ k: "slice", e: recv, lo: A ?? null, hi: a[1] ?? null, step: null, line: e.line });
+        case "js.substring":
+          if (a.every((x) => this.nonnegSoon(x)) && (a.length < 2 || (A.k === "num" && (Number(A.v) === 0 || (a[1].k === "num" && Number(A.v) <= Number(a[1].v)))))) return this.info({ k: "slice", e: recv, lo: A ?? null, hi: a[1] ?? null, step: null, line: e.line });
+          return val(STR, () => `rt::js_substring(${this.sref(recv)}, ${this.int(A)}, ${a[1] ? this.int(a[1]) : "i64::MAX"})`);
         case "js.padStart": case "js.padEnd": return val(STR, () => `rt::pad(${this.sref(recv)}, ${this.int(A)}, ${a[1] ? this.sref(a[1]) : '" "'}, ${m === "padStart"})`);
         case "js.repeat": return val(STR, () => `${S()}.repeat(${paren(this.int(A))} as usize)`);
         case "js.match": {
@@ -1751,6 +1760,10 @@ class Transpiler {
         if (b.d === "default") return `${this.slot(e.e, b, e.i)}`;
         return `${this.mutPlace(e.e)}.get_mut(${this.key(e.i, b.k)}).expect("KeyError: key not found")`;
       }
+    }
+    if (e.k === "call" && e.fn.k === "attr" && e.fn.name === "setdefault" && e.args.length === 2) {
+      const t = strip(this.ty(e.fn.e));
+      if (t.t === "dict") return `${this.mutPlace(e.fn.e)}.entry(${this.own(e.args[0], t.k)}).or_insert(${this.own(e.args[1], t.v)})`;
     }
     if (!this.info(e).place) return paren(this.raw(e));
     return this.no("in-place change of a computed value", e.line);

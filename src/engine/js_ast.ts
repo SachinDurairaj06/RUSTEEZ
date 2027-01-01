@@ -45,6 +45,9 @@ export function tsType(n: N): Type | null {
   return { t: "other", name: n.type.replace(/^TS/, "") };
 }
 
+/** The shape of an inline object type is inferred from the objects that are stored instead. */
+const settled = (t: Type | null): Type | null => t && JSON.stringify(t).includes("inline object type") ? null : t;
+
 class Conv {
   used = new Set<string>();
   scopes: Map<string, string>[] = [new Map()];
@@ -219,8 +222,7 @@ class Conv {
       case "BlockStatement": return this.scoped(() => this.block(n.body));
       case "VariableDeclaration": return n.declarations.map((d: N): Stmt => {
         const value = d.init ? this.e(d.init) : null, written = tsType(d.id.typeAnnotation), target = this.pat(d.id);
-        // the shape of an inline object type is inferred from the objects that are stored
-        const ann = written && JSON.stringify(written).includes("inline object type") ? null : written;
+        const ann = settled(written);
         // `let x;` keeps its annotation; an untyped one is picked up at its first assignment.
         if (!value) return ann && ann.t !== "opt" ? { k: "assign", target, value: { k: "other", what: "default", kids: [] }, ann } : { k: "pass" };
         return { k: "assign", target, value, ann };
@@ -245,10 +247,36 @@ class Conv {
       }
       case "TryStatement": return [other("try/catch", [], [n.block, n.handler?.body, n.finalizer].filter(Boolean).map((b) => this.body(b)))];
       case "FunctionDeclaration": return [other("nested function", [], [this.body(n.body)])];
-      case "SwitchStatement": return [other("switch", [this.e(n.discriminant)], n.cases.map((c: N) => this.scoped(() => this.block(c.consequent))))];
-      case "DoWhileStatement": return [other("do/while", [this.e(n.test)], [this.body(n.body)])];
+      case "SwitchStatement": return this.switch(n) ?? [other("switch", [this.e(n.discriminant)], n.cases.map((c: N) => this.scoped(() => this.block(c.consequent))))];
+      case "DoWhileStatement": {
+        const body = this.body(n.body);
+        // `continue` must still run the test, which the rewrite below would skip
+        if (!/"k":"continue"/.test(JSON.stringify(body))) return [{ k: "while", test: { k: "bool", v: true }, body: [...body, { k: "if", test: { k: "un", op: "not", e: this.e(n.test) }, body: [{ k: "break" }], orelse: [] }] }];
+        return [other("do/while", [this.e(n.test)], [body])];
+      }
     }
     return [other(n.type)];
+  }
+
+  /** if/else chain for a switch whose cases never fall through, or null. */
+  switch(n: N): Stmt[] | null {
+    const subject = this.e(n.discriminant);
+    if (hasCall(subject)) return null;
+    const arms: { tests: Expr[]; body: Stmt[] }[] = [];
+    let tests: Expr[] = [], open = false;
+    for (const [i, c] of n.cases.entries()) {
+      if (open || (!c.test && i !== n.cases.length - 1)) return null;
+      if (c.test) tests.push({ k: "cmp", op: "==", l: subject, r: this.e(c.test) });
+      else tests = [];
+      if (!c.consequent.length && i < n.cases.length - 1) continue;
+      const stmts = c.consequent.length === 1 && c.consequent[0].type === "BlockStatement" ? c.consequent[0].body : c.consequent, last = stmts.at(-1);
+      const body = this.scoped(() => this.block(last?.type === "BreakStatement" && !last.label ? stmts.slice(0, -1) : stmts));
+      if (/"k":"break"/.test(JSON.stringify(body))) return null;
+      open = !["BreakStatement", "ReturnStatement", "ThrowStatement", "ContinueStatement"].includes(last?.type);
+      arms.push({ tests, body });
+      tests = [];
+    }
+    return arms.reduceRight<Stmt[]>((rest, a) => a.tests.length ? [{ k: "if", test: a.tests.reduce((l, r) => ({ k: "logic", op: "or", l, r })), body: a.body, orelse: rest }] : a.body, []);
   }
 
   exprStmt(n: N): Stmt[] {
@@ -351,7 +379,7 @@ function func(name: string, fn: N, outer: N, opts: { cls?: string; exported?: bo
   });
   const body = fn.body.type === "BlockStatement" ? c.block(fn.body.body) : [{ k: "return", e: c.e(fn.body), line: fn.loc.start.line } as Stmt];
   return {
-    name, cls: opts.cls ?? null, params, ret: tsType(fn.returnType) ?? doc.ret, body, line: outer.loc.start.line, endLine: outer.loc.end.line,
+    name, cls: opts.cls ?? null, params, ret: settled(tsType(fn.returnType) ?? doc.ret), body, line: outer.loc.start.line, endLine: outer.loc.end.line,
     async: !!fn.async, bad, decorators: [], reassignable: opts.reassignable ?? true, exported: !!opts.exported,
   };
 }

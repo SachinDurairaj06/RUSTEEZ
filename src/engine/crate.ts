@@ -79,6 +79,8 @@ fn guard<T: Send>(py: Python<'_>, f: impl FnOnce() -> T + Send) -> PyResult<T> {
             "IndexError" => PyIndexError::new_err(text.to_string()),
             "TypeError" => PyTypeError::new_err(text.to_string()),
             "ZeroDivisionError" => PyZeroDivisionError::new_err(text.to_string()),
+            "OverflowError" => PyOverflowError::new_err(text.to_string()),
+            _ if msg.contains("key not found") => PyKeyError::new_err(msg),
             _ if msg.contains("overflow") => PyOverflowError::new_err(format!("{msg} (the port uses 64-bit integers)")),
             _ if msg.contains("index out of bounds") => PyIndexError::new_err(msg),
             _ => PyRuntimeError::new_err(msg),

@@ -39,11 +39,16 @@ pub fn py_slice(s: &str, lo: Option<i64>, hi: Option<i64>) -> String {
 }
 pub fn js_slice(s: &str, lo: Option<i64>, hi: Option<i64>) -> String {
     let u: Vec<u16> = s.encode_utf16().collect();
-    String::from_utf16_lossy(&u[bounds(lo, hi, u.len())])
+    utf16(&u[bounds(lo, hi, u.len())])
 }
+/// Rust strings cannot hold half of a surrogate pair: fail instead of replacing the character.
+pub fn utf16(u: &[u16]) -> String { String::from_utf16(u).expect("RangeError: the cut splits a surrogate pair") }
+/// Negative bounds count as 0 and reversed bounds are swapped.
+pub fn js_substring(s: &str, a: i64, b: i64) -> String { let (a, b) = (a.max(0), b.max(0)); js_slice(s, Some(a.min(b)), Some(a.max(b))) }
+pub fn js_char_at(s: &str, i: i64) -> String { if i < 0 { String::new() } else { s.encode_utf16().nth(i as usize).map(|u| unit(u).to_string()).unwrap_or_default() } }
 pub fn js_len(s: &str) -> i64 { s.encode_utf16().count() as i64 }
 #[inline]
-pub fn unit(u: u16) -> char { char::from_u32(u as u32).unwrap_or('\u{FFFD}') }
+pub fn unit(u: u16) -> char { char::from_u32(u as u32).expect("RangeError: half of a surrogate pair") }
 
 // ---- dictionaries ---------------------------------------------------------
 /// `d[k]` slot for a String-keyed dict, allocating the key only on first use.
@@ -82,7 +87,16 @@ pub fn truediv(a: f64, b: f64) -> f64 {
 pub fn fmodulo(a: f64, b: f64) -> f64 {
     assert!(b != 0.0, "ZeroDivisionError: float modulo");
     let r = a % b;
-    if r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r }
+    if r == 0.0 { 0f64.copysign(b) } else if (r < 0.0) != (b < 0.0) { r + b } else { r }
+}
+/// CPython's float floor division, including its handling of infinities and signed zeros.
+pub fn ffloordiv(a: f64, b: f64) -> f64 {
+    assert!(b != 0.0, "ZeroDivisionError: float floor division by zero");
+    let r = a % b;
+    let div = (a - r) / b - if r != 0.0 && (r < 0.0) != (b < 0.0) { 1.0 } else { 0.0 };
+    if div == 0.0 { return 0f64.copysign(a / b); }
+    let f = div.floor();
+    if div - f > 0.5 { f + 1.0 } else { f }
 }
 #[inline]
 pub fn shl(a: i64, n: i64) -> i64 {
@@ -121,6 +135,12 @@ pub fn fmin(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
 pub fn js_max(a: f64, b: f64) -> f64 { if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) } }
 #[inline]
 pub fn js_min(a: f64, b: f64) -> f64 { if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) } }
+/// Integral result of `Math.floor` and friends. Fails loudly where an `i64` cannot hold it.
+pub fn js_int(x: f64) -> i64 {
+    assert!(x.abs() < 9.2e18, "RangeError: {x} does not fit a 64-bit integer");
+    x as i64
+}
+pub fn js_sign(x: f64) -> f64 { if x == 0.0 || x.is_nan() { x } else { x.signum() } }
 /// Math.round: halves go towards +infinity.
 #[inline]
 pub fn js_round(x: f64) -> f64 { let f = x.floor(); if x - f >= 0.5 { f + 1.0 } else { f } }
@@ -154,11 +174,19 @@ pub fn fsum(it: impl Iterator<Item = f64>) -> f64 {
 }
 
 // ---- text -----------------------------------------------------------------
+/// Python allows single underscores between digits.
+fn plain(s: &str) -> std::borrow::Cow<'_, str> {
+    let t = s.trim();
+    if !t.contains('_') { return t.into(); }
+    let b = t.as_bytes();
+    let fine = (0..b.len()).all(|i| b[i] != b'_' || (i > 0 && i + 1 < b.len() && b[i - 1].is_ascii_digit() && b[i + 1].is_ascii_digit()));
+    if fine { t.replace('_', "").into() } else { "invalid".into() }
+}
 pub fn parse_int(s: &str) -> i64 {
-    s.trim().replace('_', "").parse().unwrap_or_else(|_| panic!("ValueError: invalid literal for int() with base 10: '{s}'"))
+    plain(s).parse().unwrap_or_else(|_| panic!("ValueError: invalid literal for int() with base 10: '{s}'"))
 }
 pub fn parse_float(s: &str) -> f64 {
-    s.trim().parse().unwrap_or_else(|_| panic!("ValueError: could not convert string to float: '{s}'"))
+    plain(s).parse().unwrap_or_else(|_| panic!("ValueError: could not convert string to float: '{s}'"))
 }
 /// JS `Number(text)` for decimal input.
 pub fn js_number(s: &str) -> f64 { let t = s.trim(); if t.is_empty() { 0.0 } else { t.parse().unwrap_or(f64::NAN) } }
@@ -195,12 +223,13 @@ pub fn js_num(x: f64) -> String {
     if x.is_infinite() { return if x > 0.0 { "Infinity" } else { "-Infinity" }.into(); }
     if x == 0.0 { return "0".into(); }
     let e = exponent(x);
-    if (-7..21).contains(&e) { return format!("{x}"); }
+    if (-6..21).contains(&e) { return format!("{x}"); }
     let s = format!("{x:e}");
     format!("{}e{}{}", s.split_once('e').unwrap().0, if e < 0 { '-' } else { '+' }, e.abs())
 }
 /// Number.prototype.toFixed: exact ties round away from zero.
 pub fn to_fixed(x: f64, n: i64) -> String {
+    if !x.is_finite() || x.abs() >= 1e21 { return js_num(x); }
     let n = n as usize;
     let exact = format!("{:.1100}", x.abs());
     let dot = exact.find('.').unwrap();
@@ -209,7 +238,7 @@ pub fn to_fixed(x: f64, n: i64) -> String {
         let bump = format!("{:.*}", n, x.abs() + 10f64.powi(-(n as i32)) / 2.0 * (1.0 + f64::EPSILON * 4.0));
         bump
     } else { format!("{:.*}", n, x.abs()) };
-    if x < 0.0 && out.bytes().any(|b| (b'1'..=b'9').contains(&b)) { format!("-{out}") } else { out }
+    if x < 0.0 { format!("-{out}") } else { out }
 }
 /// Thousands separators for a formatted number.
 pub fn commas(s: String) -> String {
@@ -230,6 +259,11 @@ pub fn splitlines(s: &str) -> Vec<String> {
 }
 pub fn find(s: &str, p: &str) -> i64 { s.find(p).map_or(-1, |b| s[..b].chars().count() as i64) }
 pub fn js_index_of(s: &str, p: &str) -> i64 { s.find(p).map_or(-1, |b| js_len(&s[..b])) }
+/// `str.split(sep, maxsplit)`; a negative limit means no limit.
+pub fn split(s: &str, sep: &str, max: i64) -> Vec<String> {
+    assert!(!sep.is_empty(), "ValueError: empty separator");
+    s.splitn(if max < 0 { usize::MAX } else { max as usize + 1 }, sep).map(str::to_string).collect()
+}
 pub fn js_split(s: &str, sep: &str) -> Vec<String> {
     if sep.is_empty() { s.encode_utf16().map(|u| unit(u).to_string()).collect() } else { s.split(sep).map(str::to_string).collect() }
 }
@@ -264,6 +298,7 @@ pub trait Repr { fn repr(&self) -> String; }
 impl Repr for i64 { fn repr(&self) -> String { self.to_string() } }
 impl Repr for f64 { fn repr(&self) -> String { py_float(*self) } }
 impl Repr for bool { fn repr(&self) -> String { if *self { "True" } else { "False" }.into() } }
+impl Repr for &str { fn repr(&self) -> String { self.to_string().repr() } }
 impl Repr for String {
     fn repr(&self) -> String {
         let q = if self.contains('\'') && !self.contains('"') { '"' } else { '\'' };
