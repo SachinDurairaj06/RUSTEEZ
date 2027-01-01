@@ -1,7 +1,7 @@
 // Optional AI engine for code the built-in transpiler refuses. Its output is compiled, and repaired from compiler errors.
 import Anthropic from "@anthropic-ai/sdk";
 import type { Settings } from "../settings.ts";
-import { NAPI_BUILD, PROFILE, compile, type Binding, type CompileStatus, type Files } from "./crate.ts";
+import { NAPI_BUILD, PYO3_BUILD, PROFILE, compile, type Binding, type CompileStatus, type Files } from "./crate.ts";
 import type { Module } from "./ir.ts";
 import { UserError } from "./project.ts";
 import { buildSteps, patchesFor, sourceOf, type Rustified } from "./rustify.ts";
@@ -95,7 +95,7 @@ Export functions with the same names and argument order as the originals. Keep t
     const text = await ask(s, system, turns), a = parse(text);
     const files: Files = {
       "Cargo.toml": `[package]\nname = "${crate}"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\n${kind === "pyo3" ? 'pyo3 = { version = "0.30", features = ["extension-module"] }' : 'napi = { version = "3", features = ["napi8"] }\nnapi-derive = "3"'}\n${a.dependencies.join("\n")}\n${kind === "napi" ? '\n[build-dependencies]\nnapi-build = "2"\n' : ""}\n${PROFILE.slice(PROFILE.indexOf("[profile"))}`,
-      ...(kind === "napi" ? { "build.rs": NAPI_BUILD } : {}),
+      "build.rs": kind === "napi" ? NAPI_BUILD : PYO3_BUILD,
       "src/lib.rs": a.lib_rs,
     };
     log("Checking the answer with cargo");

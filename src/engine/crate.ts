@@ -120,6 +120,14 @@ codegen-units = 1
 overflow-checks = true
 `;
 
+/** macOS refuses Python's symbols at link time unless told that the interpreter provides them. maturin does the same. */
+export const PYO3_BUILD = `fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-cdylib-link-arg=-undefined");
+        println!("cargo:rustc-cdylib-link-arg=dynamic_lookup");
+    }
+}
+`;
 export const NAPI_BUILD = `fn main() {
     // napi-build looks for libnode.dll on windows-gnu, where symbols resolve at load time instead.
     let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") && std::env::var_os("CARGO_CFG_WINDOWS").is_some();
@@ -170,7 +178,7 @@ export function bindingCrate(t: Transpiled, mods: Module[], want: string[], name
     ...(t.records.length ? { "src/records.rs": recordsFile(t.records, kind) } : {}),
     "src/rt.rs": RT,
     ...(kind === "pyo3"
-      ? { "pyproject.toml": `[build-system]\nrequires = ["maturin>=1.7,<2"]\nbuild-backend = "maturin"\n\n[project]\nname = "${name}"\nversion = "0.1.0"\nrequires-python = ">=3.9"\n\n[tool.maturin]\nfeatures = ["pyo3/extension-module"]\n` }
+      ? { "build.rs": PYO3_BUILD, "pyproject.toml": `[build-system]\nrequires = ["maturin>=1.7,<2"]\nbuild-backend = "maturin"\n\n[project]\nname = "${name}"\nversion = "0.1.0"\nrequires-python = ">=3.9"\n\n[tool.maturin]\nfeatures = ["pyo3/extension-module"]\n` }
       : {
         "build.rs": NAPI_BUILD,
         "package.json": JSON.stringify({ name: name.replace(/_/g, "-"), version: "0.1.0", main: "index.js", types: "index.d.ts", napi: { binaryName: name }, scripts: { build: "napi build --platform --release" }, devDependencies: { "@napi-rs/cli": "^3" } }, null, 2) + "\n",
