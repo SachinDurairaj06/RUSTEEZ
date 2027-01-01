@@ -7,6 +7,7 @@
 **Find the slow parts of your Python or TypeScript. Port them to Rust. Prove the speedup.**<br>
 Runs on your computer, needs no API key, and checks that the Rust version behaves like the original before it calls it a win.
 
+[![CI](https://github.com/SachinDurairaj06/RUSTEEZ/actions/workflows/ci.yml/badge.svg)](https://github.com/SachinDurairaj06/RUSTEEZ/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-e8702a)
 ![Node 22.18+](https://img.shields.io/badge/node-22.18%2B-3c873a)
 ![Rust stable](https://img.shields.io/badge/rust-stable-b7410e)
