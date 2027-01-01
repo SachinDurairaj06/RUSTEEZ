@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/img/logo.svg" width="96" alt="RUSTEEZ logo">
+<img src="https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/logo.svg" width="96" alt="RUSTEEZ logo">
 
 # RUSTEEZ
 
@@ -13,11 +13,19 @@ Runs on your computer, needs no API key, and checks that the Rust version behave
 ![Rust stable](https://img.shields.io/badge/rust-stable-b7410e)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab)
 
-<img src="docs/img/arena.jpg" width="820" alt="Benchmark Arena: cosine similarity in Rust runs 60 times faster than in Python, with the same result">
+<img src="https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/demo.gif" width="820" alt="One click on Race it: RUSTEEZ compiles four Python functions to Rust and times both versions. Cosine similarity ends 51 times faster, with the same result.">
+
+<sub>A real run on a Windows 11 laptop. Compile time is cut.</sub>
 
 </div>
 
 ## Quick start
+
+```sh
+npx rusteez
+```
+
+Or from source:
 
 ```sh
 git clone https://github.com/SachinDurairaj06/RUSTEEZ.git
@@ -27,7 +35,7 @@ npm install && npm start
 
 The Studio opens at `http://localhost:4747`. Press **Race it** on a demo: RUSTEEZ ports the functions, compiles them, and times both versions on your machine. The first run also downloads and compiles the Rust dependencies. That took 24 seconds on the laptop below, without the download.
 
-You need [Node](https://nodejs.org) 22.18 or newer. Python 3.9+ is needed to read Python code, and [Rust](https://rustup.rs) to compile and benchmark. Without Rust, RUSTEEZ still scans, ports and gives you the build commands. `npm run rusteez doctor` shows what it found.
+You need [Node](https://nodejs.org) 22.18 or newer. Python 3.9+ is needed to read Python code, and [Rust](https://rustup.rs) to compile and benchmark. Without Rust, RUSTEEZ still scans, ports and gives you the build commands. `npx rusteez doctor` shows what it found.
 
 ## Why RUSTEEZ?
 
@@ -50,7 +58,7 @@ Rewriting everything in Rust is a bad trade, and guessing which part to rewrite 
 
 | Inspector | Side by side |
 |---|---|
-| ![Inspector with severity, priority and findings](docs/img/inspector.jpg) | ![Python next to the Rust port](docs/img/diff.jpg) |
+| ![Inspector with severity, priority and findings](https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/inspector.jpg) | ![Python next to the Rust port](https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/diff.jpg) |
 
 Press **Ctrl+K** in the Studio to jump to any view, demo or component.
 
@@ -58,7 +66,7 @@ Press **Ctrl+K** in the Studio to jump to any view, demo or component.
 
 Changing the language must not change the answer. RUSTEEZ builds a chain of evidence for each function, and you can see every link in the Security console.
 
-<img src="docs/img/security.jpg" width="820" alt="Security console: five verified steps and a grid of 400 compared inputs, all with the same result">
+<img src="https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/security.jpg" width="820" alt="Security console: five verified steps and a grid of 400 compared inputs, all with the same result">
 
 1. **Fingerprint the source.** A SHA-256 hash pins the code the port was made from.
 2. **Translate without guessing.** What cannot be translated exactly is refused, with the line and the reason.
@@ -67,15 +75,15 @@ Changing the language must not change the answer. RUSTEEZ builds a chain of evid
 5. **Record the hashes.** Source, generated files, compiled library and crate checksums go into one manifest. `--manifest` tells you later whether the source has changed since.
 
 ```sh
-npm run rusteez -- verify ml-pipeline -c cosine_matrix -o evidence
-npm run rusteez -- verify ml-pipeline --manifest evidence/features.py_cosine_matrix.integrity.json
+npx rusteez verify ml-pipeline -c cosine_matrix -o evidence
+npx rusteez verify ml-pipeline --manifest evidence/features.py_cosine_matrix.integrity.json
 ```
 
 **Where it ends.** Testing finds differences; it does not prove that none exist, so add cases that look like your data. The binding layers (PyO3, NAPI-RS) and other crates contain unsafe code of their own. A hash shows that something changed, not who changed it: sign your releases, and run `cargo audit` for known vulnerabilities.
 
 ## Benchmarks
 
-Medians on one Windows 11 laptop (12 threads, Python 3.12.10, Node 24.19, Rust 1.100), copying data across the language boundary included. Every case returned the same result in both versions. Run `npm run rusteez bench ml-pipeline` to get your own numbers.
+Medians on one Windows 11 laptop (12 threads, Python 3.12.10, Node 24.19, Rust 1.100), copying data across the language boundary included. Every case returned the same result in both versions. Run `npx rusteez bench ml-pipeline` to get your own numbers.
 
 | Case | Original | Rust | Speedup |
 |---|--:|--:|--:|
@@ -97,14 +105,14 @@ The last row is there on purpose. Copying 30,000 objects out of V8 costs more th
 ## Command line
 
 ```sh
-npm run rusteez scan path/to/project                       # what is slow, and why
-npm run rusteez inspect https://github.com/owner/repo      # score every component
-npm run rusteez -- rustify ml-pipeline -c clean_text -o out --check
-npm run rusteez -- promote access-report -o out --check    # the whole project as a crate
-npm run rusteez bench log-analytics                        # original against Rust
+npx rusteez scan path/to/project                       # what is slow, and why
+npx rusteez inspect https://github.com/owner/repo      # score every component
+npx rusteez rustify ml-pipeline -c clean_text -o out --check
+npx rusteez promote access-report -o out --check       # the whole project as a crate
+npx rusteez bench log-analytics                        # original against Rust
 ```
 
-After `npm run build && npm link` the command is just `rusteez`. To benchmark your own project, add a `rusteez.bench.json`; copy one from [demos](demos).
+After `npm install -g rusteez` the command is just `rusteez`. To benchmark your own project, add a `rusteez.bench.json`; copy one from [demos](demos).
 
 ## How it works
 
