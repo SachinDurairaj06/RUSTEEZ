@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Scan, Source, Status } from "./api.ts";
 import type { Tab } from "./App.tsx";
-import { Priority, Sev, Tabs } from "./ui.tsx";
+import { Priority, Sev, Skeleton, Tabs } from "./ui.tsx";
 
 type Kind = "folder" | "git" | "paste" | "upload";
 const SAMPLE = `def count_words(text: str) -> dict[str, int]:
@@ -25,7 +25,8 @@ export function Scanner({ status, scan, busy, load, inspect, go }: { status: Sta
   return (
     <>
       <h1>Find what is slow. Port it to Rust. Prove it.</h1>
-      <div className="cols">
+      <p className="lead">Python, JavaScript and TypeScript in. A typed Rust extension, a patch and the measurements out. Everything runs on this computer.</p>
+      <div className="cols lead-cols">
         <section className="panel" aria-labelledby="own">
           <h2 id="own">Scan your code</h2>
           <Tabs label="Source" value={kind} set={setKind} options={[["folder", "Folder"], ["git", "Git URL"], ["paste", "Paste"], ["upload", "Upload"]]} />
@@ -39,13 +40,14 @@ export function Scanner({ status, scan, busy, load, inspect, go }: { status: Sta
         </section>
         <section className="panel" aria-labelledby="demos">
           <h2 id="demos">Or try a demo</h2>
+          {!status && <Skeleton rows={6} />}
           <ul className="demos">{status?.demos.map((d) => (
             <li key={d.name}><div><b>{d.title}</b><p>{d.description}</p></div>
               <div className="acts"><button disabled={!!busy} onClick={() => void load({ kind: "demo", name: d.name }, "Scanning")}>Scan</button><button className="primary" disabled={!!busy || !status.toolchain.canLink} title={status.toolchain.canLink ? "Scan, compile the Rust port and time both versions" : status.toolchain.note} onClick={() => void load({ kind: "demo", name: d.name }, "Scanning", true)}>Race it</button></div></li>
           ))}</ul>
         </section>
       </div>
-      {scan && <Overview scan={scan} inspect={inspect} go={go} />}
+      {busy ? <section className="panel" aria-label={busy}><Skeleton rows={8} /></section> : scan && <Overview scan={scan} inspect={inspect} go={go} />}
     </>
   );
 }

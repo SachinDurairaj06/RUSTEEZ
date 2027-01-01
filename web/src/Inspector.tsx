@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { call, type Component, type Scan } from "./api.ts";
-import { Code, Priority, Sev, Tabs, langOf, range } from "./ui.tsx";
+import { Code, Priority, Sev, Skeleton, Tabs, langOf, range } from "./ui.tsx";
 
 type Filter = "all" | "worth" | "keep";
 const MAX_NODES = 60;
@@ -49,7 +49,7 @@ function Detail({ scan, c, rustify }: { scan: Scan; c: Component; rustify: (id: 
       {c.blocker && <p className="note">Blocked by: {c.blocker}</p>}
       <button className={keep ? "" : "primary"} disabled={c.kind === "class"} title={c.kind === "class" ? "Classes with shared state are not ported. Extract the hot method into a function." : undefined} onClick={() => rustify(c.id)}>{keep ? "Rustify anyway" : "Rustify this component"}</button>
       {findings.length > 0 && <><h3>Findings</h3><ul className="findings">{findings.slice(0, 6).map((f, i) => <li key={i}><b>Line {f.line}: {f.title}.</b> {f.why}</li>)}</ul></>}
-      {error ? <p className="fail">{error}</p> : src && <Code code={src} lang={langOf(c.file)} first={c.line} heat={new Set(findings.map((f) => f.line))} />}
+      {error ? <p className="fail">{error}</p> : !src ? <Skeleton rows={7} /> : <Code code={src} lang={langOf(c.file)} first={c.line} heat={new Set(findings.map((f) => f.line))} />}
     </aside>
   );
 }

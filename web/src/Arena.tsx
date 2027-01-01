@@ -29,7 +29,7 @@ export function Arena({ scan, status, race, selected }: { scan: Scan; status: St
   return (
     <>
       <div className="bar"><h1>Benchmark Arena</h1>{scan.cases.length > 0 && (running ? <button onClick={() => { stop.current = true; }}>Stop after this one</button> : <button className="primary" disabled={!able} onClick={() => void all()}>{done.length ? "Run all again" : "Run all"}</button>)}</div>
-      <p className="lead">RUSTEZ compiles the port, loads it into the original runtime, checks that both versions return the same result, and then times them in separate processes.</p>
+      <p className="lead">RUSTEEZ compiles the port, loads it into the original runtime, checks that both versions return the same result, and then times them in separate processes.</p>
       {!scan.canBench && <p className="note">Cloned repositories are analyzed but never run. Clone it yourself and scan the folder to benchmark it.</p>}
       {scan.canBench && status && !status.toolchain.canLink && <p className="note">{status.toolchain.note}</p>}
       {best && <p className="hero"><b>{best.speedup.toFixed(best.speedup < 10 ? 1 : 0)}×</b> {best.speedup >= 1 ? "faster" : "the original speed"}: {best.case}</p>}

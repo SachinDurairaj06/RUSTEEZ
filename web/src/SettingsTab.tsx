@@ -29,7 +29,7 @@ function Engine({ s, refresh }: { s: Settings; refresh: () => Promise<void> }) {
         <fieldset className="radios"><legend className="sr">Engine</legend>{PROVIDERS.map(([v, t, d]) => <label key={v}><input type="radio" name="provider" checked={provider === v} onChange={() => setProvider(v)} /><span><b>{t}</b><small>{d}</small></span></label>)}</fieldset>
         {cfg && <label>Model<input className="mono" value={model} onChange={(e) => setModel(e.target.value)} required /></label>}
         {cfg && "baseUrl" in cfg && <label>Base URL<input className="mono" type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required /></label>}
-        {cfg && "hasKey" in cfg && <label>API key<input type="password" autoComplete="off" value={apiKey} onChange={(e) => setKey(e.target.value)} placeholder={cfg.hasKey ? "A key is saved. Leave empty to keep it." : provider === "anthropic" ? "Not needed after `ant auth login`" : ""} /><small>Stored in .rustez/settings.json in your home folder, never sent back to this page.</small></label>}
+        {cfg && "hasKey" in cfg && <label>API key<input type="password" autoComplete="off" value={apiKey} onChange={(e) => setKey(e.target.value)} placeholder={cfg.hasKey ? "A key is saved. Leave empty to keep it." : provider === "anthropic" ? "Not needed after `ant auth login`" : ""} /><small>Stored in .rusteez/settings.json in your home folder, never sent back to this page.</small></label>}
         <div className="bar actions"><button className="primary" disabled={busy || !dirty}>Save</button>
           {cfg && <button type="button" disabled={busy || !!dirty} title={dirty ? "Save first" : undefined} onClick={() => void act(async () => (await call<{ message: string }>("/api/settings/test", {})).message)}>Test connection</button>}
           {cfg && "hasKey" in cfg && cfg.hasKey && <button type="button" disabled={busy} onClick={() => void act(async () => { await save({ clearKey: true }); await refresh(); return "Key removed."; })}>Remove saved key</button>}</div>
@@ -47,7 +47,7 @@ function Tools({ status, refresh }: { status: Status; refresh: () => Promise<voi
       <div className="bar"><h2 id="tools">Toolchain</h2><button className="small" disabled={busy} onClick={() => { setBusy(true); void call("/api/toolchain", {}).then(refresh).finally(() => setBusy(false)); }}>{busy ? "Checking…" : "Check again"}</button></div>
       <table><tbody>{rows.map(([k, v, hint]) => <tr key={k}><th scope="row">{k}</th><td className="mono">{v ?? hint}</td><td className={v ? "ok" : "warn"}>{v ? "Found" : "Missing"}</td></tr>)}</tbody></table>
       <p className="muted">{t.note}</p>
-      <p className="muted">RUSTEZ {status.version}, created by Sachin Durairaj.</p>
+      <p className="muted">RUSTEEZ {status.version}, created by Sachin Durairaj.</p>
     </section>
   );
 }

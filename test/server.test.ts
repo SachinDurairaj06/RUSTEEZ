@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-const home = mkdtempSync(join(tmpdir(), "rustez-home-"));
-process.env.RUSTEZ_HOME = home;
+const home = mkdtempSync(join(tmpdir(), "rusteez-home-"));
+process.env.RUSTEEZ_HOME = home;
 const { startServer } = await import("../src/server/server.ts");
 const { server, url } = await startServer(0);
 after(() => { server.close(); server.closeAllConnections(); rmSync(home, { recursive: true }); });

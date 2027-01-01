@@ -155,7 +155,7 @@ class Transpiler {
     const guard = (f: F, g: () => void) => {
       try { g(); return null; } catch (err) {
         // one odd function must not stop a scan of thousands: refuse it, and say that this is our bug
-        return { f, err: err instanceof Unsupported ? err : new Unsupported(`internal error in RUSTEZ (${String((err as Error)?.message)}), please report it`, f.fn.line) };
+        return { f, err: err instanceof Unsupported ? err : new Unsupported(`internal error in RUSTEEZ (${String((err as Error)?.message)}), please report it`, f.fn.line) };
       }
     };
     for (let pass = 0; pass < 15; pass++) {
@@ -509,6 +509,7 @@ class Transpiler {
     if (i.k === "num") return i.v;
     if (i.k === "un" && i.op === "-" && i.e.k === "num" && this.py) return `${len} - ${i.e.v}`;
     const c = this.own(i, t);
+    if (t.t === "float") return `rt::at(${c})`;
     if (!this.py || this.nonneg(i)) return `${paren(c)} as usize`;
     return `rt::idx(${c}, ${len})`;
   }
@@ -940,7 +941,7 @@ class Transpiler {
           if (!(r.k === "num")) this.no("integer power with a variable exponent (the result may be a float)", e.line);
           return val(INT, () => `rt::ipow(${bare(n(l, INT))}, ${r.v})`);
         }
-        return F2((x, y) => r.k === "num" && Number(r.v) === 2 ? `${x}.powi(2)` : `${x}.powf(${y})`);
+        return F2((x, y) => r.k === "num" && Number(r.v) === 2 ? `${x}.powi(2)` : this.py ? `rt::py_pow(${bare(x)}, ${bare(y)})` : `${x}.powf(${y})`);
       }
       case "&": case "|": case "^": case "<<": case ">>": case ">>>": {
         if (this.py) {
@@ -1577,7 +1578,7 @@ class Transpiler {
         const it = this.iter(A), el = this.shapeType(it.shape);
         return val({ t: "set", e: el }, () => { this.hashable(el); return `${this.chain(this.iter(A))}${this.ownItem(it.shape, it.root === "&str")}.collect::<Set<_>>()`; });
       }
-      case "Float64Array": T(A); if (T(A).t === "list") this.no("typed array copy", e.line); return val(list(FLOAT), () => `vec![0.0_f64; ${paren(this.int(A))} as usize]`);
+      case "Float64Array": T(A); if (T(A).t === "list") this.no("typed array copy", e.line); return val(list(FLOAT), () => `vec![0.0_f64; ${T(A).t === "float" ? `rt::at(${paren(this.float(A))}.trunc())` : `${paren(this.int(A))} as usize`}]`);
       case "Object.keys": case "Object.values": case "Object.entries": {
         const it = this.iter(e);
         return val(list(this.shapeType(it.shape)), () => `${this.iter(e).code}${this.ownItem(it.shape, false)}.collect::<Vec<_>>()`);
@@ -1592,10 +1593,9 @@ class Transpiler {
     }
     // new Array(n).fill(x)
     if (e.fn.k === "attr" && e.fn.name === "fill" && e.fn.e.k === "call" && dotted(e.fn.e.fn) === "Array" && a.length === 1) {
-      const len = e.fn.e.args[0], t = T(A);
-      T(len);
+      const len = e.fn.e.args[0], t = T(A), lt = T(len);
       if (isShared(t)) this.no("`.fill([])` shares one inner array", e.line);
-      return flex(list(t), (w) => `vec![${this.own(A, w.t === "list" ? w.e : t)}; ${paren(this.int(len))} as usize]`);
+      return flex(list(t), (w) => `vec![${this.own(A, w.t === "list" ? w.e : t)}; ${lt.t === "float" ? `rt::at(${this.float(len)})` : `${paren(this.int(len))} as usize`}]`);
     }
     return null;
   }
@@ -1668,7 +1668,7 @@ class Transpiler {
           if (a.every((x) => this.nonnegSoon(x)) && (a.length < 2 || (A.k === "num" && (Number(A.v) === 0 || (a[1].k === "num" && Number(A.v) <= Number(a[1].v)))))) return this.info({ k: "slice", e: recv, lo: A ?? null, hi: a[1] ?? null, step: null, line: e.line });
           return val(STR, () => `rt::js_substring(${this.sref(recv)}, ${this.int(A)}, ${a[1] ? this.int(a[1]) : "i64::MAX"})`);
         case "js.padStart": case "js.padEnd": return val(STR, () => `rt::pad(${this.sref(recv)}, ${this.int(A)}, ${a[1] ? this.sref(a[1]) : '" "'}, ${m === "padStart"})`);
-        case "js.repeat": return val(STR, () => `${S()}.repeat(${paren(this.int(A))} as usize)`);
+        case "js.repeat": return val(STR, () => `${S()}.repeat(${this.ty(A).t === "float" ? `rt::at(${paren(this.float(A))}.trunc())` : `${paren(this.int(A))} as usize`})`);
         case "js.match": {
           if (A.k !== "regex") this.no("match() with a computed regex", e.line);
           const r = this.regex(A);
@@ -2304,7 +2304,7 @@ class Transpiler {
         ...fs.map((f) => `/// Port of \`${f.fn.name}\` (${f.mod.file}:${f.fn.line}).\n${this.code.get(f.id)}`),
       ].join("\n\n");
       const uses = [/\bDict\b/.test(body) && "Dict", /\bSet\b/.test(body) && "Set"].filter(Boolean);
-      const lines = [`//! Ported from \`${src}\` by RUSTEZ.`];
+      const lines = [`//! Ported from \`${src}\` by RUSTEEZ.`, "#![forbid(unsafe_code)]"];
       if (/\brt::/.test(body)) lines.push("use crate::rt;");
       if (uses.length) lines.push(`use crate::rt::{${uses.join(", ")}};`);
       if ([...this.records.keys()].some((r) => new RegExp(`\\b${r}\\b`).test(body))) lines.push("use crate::records::*;");

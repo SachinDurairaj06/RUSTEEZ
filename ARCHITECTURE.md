@@ -1,6 +1,6 @@
 # Architecture
 
-RUSTEZ is one Node package: a command line tool and a local web Studio on top of the same engine.
+RUSTEEZ is one Node package: a command line tool and a local web Studio on top of the same engine.
 
 ## Why a CLI with a local Studio
 
@@ -25,6 +25,7 @@ There are two runtime dependencies, `@babel/parser` and `@anthropic-ai/sdk`. The
 | Package | `crate.ts`, `rustify.ts`, `promote.ts` | Bindings, patches, Cargo projects, `cargo check` |
 | Runtime | `rt.rs` | Python and JavaScript semantics that Rust lacks: floor division, number formatting, UTF-16 |
 | Measure | `bench.ts`, `bench_harness.*` | Compare results, then time each version in its own process |
+| Verify | `verify.ts`, `bench_harness.*` | Run both versions on generated inputs, hash source, code, library and crates |
 | AI | `llm.ts` | Ask a provider, compile, send compiler errors back, at most three rounds |
 
 `src/cli.ts` and `src/server/server.ts` are thin layers over these. `web/` only talks to the server.
@@ -37,11 +38,13 @@ There are two runtime dependencies, `@babel/parser` and `@anthropic-ai/sdk`. The
 
 **The Inspector knows when Rust loses.** I/O, calls into native libraries and JavaScript functions that take arrays of objects are marked `KEEP IN ORIGINAL`.
 
+**Verification separates a wrong answer from a stop.** `verify` generates inputs from the inferred types and by changing the arguments of a benchmark case. The seed comes from the source hash, so a run can be repeated. Each input ends as *same*, *both raised*, *port stopped*, *skipped* (over 2 seconds) or *different*. Only *different* fails a port, because nothing else can put a wrong value into your program. Fewer than 20 equal results count as inconclusive, not as a pass.
+
 **Patches only add lines.** The generated patch imports the Rust function after the original definition and keeps the original when the extension is missing. Removing the extension restores the old behaviour.
 
 **Allocator.** Generated crates use `mimalloc`, because the Windows allocator dominated string-heavy ports. It needs a C compiler; build with `--no-default-features` to leave it out.
 
-**Windows linking.** If the default Rust toolchain cannot link, because the MSVC build tools are missing, RUSTEZ looks for an installed `windows-gnu` toolchain and uses that.
+**Windows linking.** If the default Rust toolchain cannot link, because the MSVC build tools are missing, RUSTEEZ looks for an installed `windows-gnu` toolchain and uses that.
 
 ## Where Rust and the original differ
 
@@ -54,13 +57,15 @@ There are two runtime dependencies, `@babel/parser` and `@anthropic-ai/sdk`. The
 | Python regex `$` | Also matches before a final newline | Matches only at the end |
 | JS `Math.floor` of `NaN`, infinity or more than 9.2e18 | Returns it | Throws |
 | JS string cut inside a surrogate pair | Half a character | Throws |
+| JS index or array length that is negative or a fraction | `undefined`, or throws | Throws |
 | JS read past the end of an array | `undefined` | Throws, unless the code tests for it |
 
 ## Security
 
 - The server binds to the loopback address, checks `Host` and `Origin`, accepts only JSON and sends a strict content policy.
-- API keys are stored in `~/.rustez/settings.json` and never sent back to the browser.
-- Cloned repositories are parsed but never run. `bench` does run the project it is given.
+- API keys are stored in `~/.rusteez/settings.json` and never sent back to the browser.
+- Cloned repositories are parsed but never run. `bench` and `verify` do run the project they are given. Generated inputs reach only functions that the engine could port, and those cannot write files, start processes or use the network.
+- Ported modules and the runtime forbid `unsafe`. The bindings in `lib.rs` are expanded from PyO3 and NAPI-RS macros, which do use it.
 - Source code given to an AI provider is marked as data. Dependency lines in its answer are limited to registry versions, so an answer cannot add a Git or path dependency. `cargo check` can still run a dependency's build script.
 
 ## Tests
@@ -68,4 +73,4 @@ There are two runtime dependencies, `@babel/parser` and `@anthropic-ai/sdk`. The
 - `test/engine.test.ts`: analysis, scoring, refusals, patches applied with `git`, ZIP files opened by Python.
 - `test/server.test.ts`: the HTTP API, including requests from other origins.
 - `test/ai.test.ts`: both OpenAI-style and Ollama providers against a stand-in server, including the repair loop.
-- `test/native.test.ts`: about 200 Python and TypeScript functions compiled and called with the same arguments as the originals, comparing results and errors. All demos must compile, as an extension and as a whole project.
+- `test/native.test.ts`: about 200 Python and TypeScript functions compiled and called with the same arguments as the originals, comparing results and errors. Every function that can be exported is then called with up to 150 generated inputs. A deliberately wrong port has to be caught. All demos must compile, as an extension and as a whole project.

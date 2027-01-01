@@ -12,6 +12,7 @@ import { promote, type Promotion } from "../engine/promote.ts";
 import { rustify } from "../engine/rustify.ts";
 import { cacheDir, detectToolchain } from "../engine/toolchain.ts";
 import { transpile } from "../engine/transpile.ts";
+import { drift, verify } from "../engine/verify.ts";
 import { loadSettings, publicSettings, saveSettings } from "../settings.ts";
 import { zip } from "../zip.ts";
 
@@ -80,11 +81,12 @@ let queue: Promise<unknown> = Promise.resolve();
 /** One benchmark at a time, so that runs do not disturb each other. */
 function exclusive<T>(f: () => Promise<T>): Promise<T> { const r = queue.then(f, f); queue = r.catch(() => {}); return r; }
 
-type Handler = (body: any, log: (m: string) => void) => Promise<unknown>;
+type Handler = (body: any, log: (m: unknown) => void) => Promise<unknown>;
 const POST: Record<string, Handler> = {
   "/api/scan": async (b) => summary(open(await load(b.source))),
   "/api/rustify": async (b) => { const e = entry(b.project); return rustify(e.p.modules, pick(e, b.ids)); },
   "/api/promote": async (b) => promotion(entry(b.project)),
+  "/api/drift": async (b) => drift(entry(b.project).p.modules, b.manifest),
   "/api/settings": async (b) => { try { return publicSettings(saveSettings(b)); } catch (e: any) { throw new UserError(e.message); } },
   "/api/settings/test": async () => ({ message: await testProvider(loadSettings()) }),
   "/api/toolchain": async () => detectToolchain(true),
@@ -102,6 +104,10 @@ const STREAM: Record<string, Handler> = {
   "/api/ai": async (b, log) => {
     const e = entry(b.project), ids = pick(e, b.ids);
     return aiRustify(loadSettings(), e.p.modules, ids, ids.flatMap((i) => e.inspection.components.find((c) => c.id === i)?.blocker ?? []), log);
+  },
+  "/api/verify": async (b, log) => {
+    const e = entry(b.project), [id] = pick(e, [b.id]), root = benchRoot(e.p);
+    return exclusive(() => verify(root, e.p.modules, id, VERSION, log));
   },
   "/api/bench": async (b, log) => {
     const e = entry(b.project), root = benchRoot(e.p), known = cases(e.p).find((c) => c.name === b.case);

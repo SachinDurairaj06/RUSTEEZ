@@ -27,9 +27,9 @@ export function insertDiff(file: string, source: string, inserts: { at: number; 
 }
 
 function shim(m: Module, names: string[], crate: string): string[] {
-  if (m.lang === "python") return ["", "", "try:  # RUSTEZ: use the compiled kernel when it is installed", `    from ${crate} import ${names.join(", ")}  # noqa: E402,F811`, "except ImportError:", "    pass"];
+  if (m.lang === "python") return ["", "", "try:  # RUSTEEZ: use the compiled kernel when it is installed", `    from ${crate} import ${names.join(", ")}  # noqa: E402,F811`, "except ImportError:", "    pass"];
   const esm = /^\s*(import|export)\s/m.test(m.source), pkg = `./${crate}/index.js`;
-  return ["", "// RUSTEZ: use the compiled kernel when it is installed", "try {", ...(esm ? [`  const { createRequire } = await import("node:module");`, `  ({ ${names.join(", ")} } = createRequire(import.meta.url)("${pkg}"));`] : [`  ({ ${names.join(", ")} } = require("${pkg}"));`]), "} catch {}"];
+  return ["", "// RUSTEEZ: use the compiled kernel when it is installed", "try {", ...(esm ? [`  const { createRequire } = await import("node:module");`, `  ({ ${names.join(", ")} } = createRequire(import.meta.url)("${pkg}"));`] : [`  ({ ${names.join(", ")} } = require("${pkg}"));`]), "} catch {}"];
 }
 
 export function patchesFor(mods: Module[], ids: string[], crate: string): { patches: { file: string; diff: string }[]; notes: string[] } {
@@ -46,7 +46,7 @@ export function buildSteps(kind: Binding, crate: string): string[] {
   return kind === "pyo3" ? [`cd ${crate}`, "pip install maturin", "maturin develop --release"] : [`cd ${crate}`, "npm install", "npm run build"];
 }
 
-export async function rustify(mods: Module[], ids: string[], crate = "rustez_native"): Promise<Rustified> {
+export async function rustify(mods: Module[], ids: string[], crate = "rusteez_native"): Promise<Rustified> {
   const lang = mods.find((m) => m.file === ids[0]?.split("::")[0])?.lang, same = mods.filter((m) => m.lang === lang);
   const t = transpile(same, { roots: ids }), c = bindingCrate(t, same, ids, crate);
   const files = c.exports.length ? await format(c.files) : {};

@@ -30,7 +30,7 @@ const lastDefs = (fs: Func[]): Func[] => [...new Map(fs.map((f) => [f.name, f]))
 
 async function parsePython(files: SourceFile[]): Promise<Module[]> {
   const python = await findPython();
-  if (!python) throw new Error("Python 3.9+ is needed to parse .py files, and none was found on PATH. Install it, or set RUSTEZ_PYTHON.");
+  if (!python) throw new Error("Python 3.9+ is needed to parse .py files, and none was found on PATH. Install it, or set RUSTEEZ_PYTHON.");
   const out = await new Promise<string>((resolve, reject) => {
     // -I: never import anything from the analyzed project.
     const p = spawn(python, ["-I", join(import.meta.dirname, "py_ast.py")], { stdio: ["pipe", "pipe", "pipe"] });

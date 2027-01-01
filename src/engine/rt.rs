@@ -1,4 +1,5 @@
-//! Runtime helpers emitted by RUSTEZ. They keep Python/JavaScript semantics where Rust's differ.
+//! Runtime helpers emitted by RUSTEEZ. They keep Python/JavaScript semantics where Rust's differ.
+#![forbid(unsafe_code)]
 #![allow(dead_code)]
 use std::cmp::Ordering;
 use std::hash::Hash;
@@ -22,6 +23,21 @@ pub fn bounds(lo: Option<i64>, hi: Option<i64>, len: usize) -> std::ops::Range<u
     let a = lo.map_or(0, |v| clamp(v, len));
     a..hi.map_or(len, |v| clamp(v, len)).max(a)
 }
+/// A JS number used as an index or an array length. JS answers `undefined` or throws for anything but 0, 1, 2…
+#[inline(always)]
+pub fn at(x: f64) -> usize {
+    let i = x as i64; // NaN, infinities and fractions do not survive the round trip
+    assert!(i >= 0 && i as f64 == x, "RangeError: {x} is not a valid index or length");
+    i as usize
+}
+/// Python float power. A negative base with a fractional exponent is a complex number there.
+pub fn py_pow(a: f64, b: f64) -> f64 {
+    assert!(a >= 0.0 || a.is_nan() || b.fract() == 0.0 || b.is_infinite(), "TypeError: a negative number to a fractional power is complex");
+    assert!(a != 0.0 || b >= 0.0 || b.is_nan(), "ZeroDivisionError: 0.0 cannot be raised to a negative power");
+    let r = a.powf(b);
+    assert!(r.is_finite() || !a.is_finite() || !b.is_finite(), "OverflowError: (34, 'Result too large')");
+    r
+}
 #[inline]
 pub fn count(n: i64) -> usize { n.max(0) as usize }
 pub fn range(a: i64, b: i64, step: i64) -> impl DoubleEndedIterator<Item = i64> {
@@ -31,7 +47,7 @@ pub fn range(a: i64, b: i64, step: i64) -> impl DoubleEndedIterator<Item = i64> 
 }
 pub fn char_at(s: &str, i: i64) -> char {
     let n = if i < 0 { s.chars().count() as i64 + i } else { i };
-    s.chars().nth(n.max(0) as usize).expect("IndexError: string index out of range")
+    usize::try_from(n).ok().and_then(|n| s.chars().nth(n)).expect("IndexError: string index out of range")
 }
 pub fn py_slice(s: &str, lo: Option<i64>, hi: Option<i64>) -> String {
     let c: Vec<char> = s.chars().collect();

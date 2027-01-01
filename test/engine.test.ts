@@ -59,14 +59,14 @@ test("code without an exact translation is refused with a line and a reason", { 
 });
 
 test("generated patches apply with git", { skip }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "rustez-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "rusteez-test-"));
   try {
     for (const [demo, id] of [["ml-pipeline", "features.py::cosine_matrix"], ["ts-search", "search.ts::nearest"]]) {
       const { modules } = await fromFolder(join(demos, demo)), r = await rustify(modules, [id]), file = id.split("::")[0];
       writeFileSync(join(dir, file), readFileSync(join(demos, demo, file)));
       writeFileSync(join(dir, "x.patch"), r.patches[0].diff);
       execFileSync("git", ["apply", "x.patch"], { cwd: dir });
-      assert.match(readFileSync(join(dir, file), "utf8"), /RUSTEZ/);
+      assert.match(readFileSync(join(dir, file), "utf8"), /RUSTEEZ/);
     }
   } finally { rmSync(dir, { recursive: true }); }
 });
@@ -93,7 +93,7 @@ test("a syntax error is reported for its file and does not stop the scan", async
 });
 
 test("zip archives open in another implementation", { skip }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "rustez-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "rusteez-test-"));
   try {
     writeFileSync(join(dir, "a.zip"), zip({ "a/b.txt": "hi", "é.txt": "ü" }));
     const out = execFileSync((await findPython())!, ["-c", "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print(ascii([(n,z.read(n).decode()) for n in z.namelist()]))", join(dir, "a.zip")], { encoding: "utf8" });

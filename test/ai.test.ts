@@ -8,7 +8,7 @@ import { fromFiles } from "../src/engine/project.ts";
 import { detectToolchain } from "../src/engine/toolchain.ts";
 import { loadSettings } from "../src/settings.ts";
 
-const lib = (body: string) => `use pyo3::prelude::*;\n#[pyfunction]\nfn halve(x: i64) -> i64 { ${body} }\n#[pymodule]\nfn rustez_ai(m: &Bound<'_, PyModule>) -> PyResult<()> { m.add_function(wrap_pyfunction!(halve, m)?) }\n`;
+const lib = (body: string) => `use pyo3::prelude::*;\n#[pyfunction]\nfn halve(x: i64) -> i64 { ${body} }\n#[pymodule]\nfn rusteez_ai(m: &Bound<'_, PyModule>) -> PyResult<()> { m.add_function(wrap_pyfunction!(halve, m)?) }\n`;
 const tc = await detectToolchain();
 
 test("an answer that does not compile goes back with the compiler errors, and unsafe dependencies are dropped", { skip: tc.cargo && tc.python ? false : "needs cargo and Python" }, async (t) => {

@@ -1,4 +1,4 @@
-"""RUSTEZ Python frontend: stdin [{file, source}] -> stdout [Module IR]. Standard library only.
+"""RUSTEEZ Python frontend: stdin [{file, source}] -> stdout [Module IR]. Standard library only.
 
 Node shapes are documented in ir.ts. The code under analysis is parsed, never executed.
 """

@@ -12,5 +12,5 @@ body:
     validations: { required: true }
   - type: textarea
     id: doctor
-    attributes: { label: "Output of `rustez doctor`", render: text }
+    attributes: { label: "Output of `rusteez doctor`", render: text }
     validations: { required: true }

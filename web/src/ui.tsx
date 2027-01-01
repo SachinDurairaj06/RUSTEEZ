@@ -74,7 +74,7 @@ export function SideBySide({ pairs, leftName, rightName }: { pairs: Pair[]; left
 
 /** Cut a generated module at its `/// Port of` markers and pair each piece with its source lines. */
 export function pairUp(source: string, rust: string, file: string, fns: { name: string; line: number; endLine: number; heat?: number[] }[]): Pair[] {
-  const src = source.split(/\r?\n/), parts = rust.split(/^(?=\/\/\/ (?:Port of |TODO\(rustez\): )`)/m), leftLang = langOf(file), seen = new Set<string>();
+  const src = source.split(/\r?\n/), parts = rust.split(/^(?=\/\/\/ (?:Port of |TODO\(rusteez\): )`)/m), leftLang = langOf(file), seen = new Set<string>();
   const pairs: Pair[] = [{ title: "module", left: "", right: parts[0].trim(), leftLang, first: 1 }];
   const firstFn = Math.min(...fns.map((f) => f.line), src.length + 1);
   if (firstFn > 1) { pairs[0].left = src.slice(0, firstFn - 1).join("\n").trimEnd(); if (!pairs[0].left.trim()) pairs[0].left = ""; }
@@ -94,6 +94,7 @@ export function Tabs<T extends string>({ value, set, options, label }: { value: 
   return <div className="seg" role="group" aria-label={label}>{options.map(([v, t]) => <button key={v} aria-pressed={v === value} onClick={() => set(v)}>{t}</button>)}</div>;
 }
 export function Fail({ children }: { children: ReactNode }) { return children ? <p className="fail" role="alert">{children}</p> : null; }
+export const Skeleton = ({ rows = 3 }: { rows?: number }) => <div className="skeleton" aria-hidden="true">{Array.from({ length: rows }, (_, i) => <i key={i} style={{ width: `${92 - (i * 17) % 40}%` }} />)}</div>;
 export function Copy({ text }: { text: string }) {
   const [done, set] = useState(false);
   return <button className="small" onClick={() => void navigator.clipboard.writeText(text).then(() => { set(true); setTimeout(() => set(false), 1500); })}>{done ? "Copied" : "Copy"}</button>;

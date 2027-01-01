@@ -2,11 +2,11 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { bindingCrate, compile } from "./crate.ts";
-import type { Module } from "./ir.ts";
+import { bindingCrate, compile, type Files } from "./crate.ts";
+import type { Module, RecordDef } from "./ir.ts";
 import { UserError } from "./project.ts";
 import { promote } from "./promote.ts";
-import { transpile } from "./transpile.ts";
+import { transpile, type PortedFn } from "./transpile.ts";
 import { cacheDir, detectToolchain, findPython, run } from "./toolchain.ts";
 
 export interface BenchCase { name: string; file: string; function?: string; /** expression for the argument tuple/array, evaluated inside the module */ setup?: string; /** extra JS module whose exports `setup` may use */ fixtures?: string; /** whole-program case */ app?: string[]; items?: number; unit?: string }
@@ -15,7 +15,7 @@ export interface BenchResult {
   case: string; file: string; function: string | null; mode: "ffi" | "process"; original: Side; rust: Side; speedup: number;
   verified: boolean; difference: string | null; items: number | null; unit: string | null; runtime: string; buildMs: number;
 }
-export const SPEC = "rustez.bench.json";
+export const SPEC = "rusteez.bench.json";
 
 export function readCases(root: string): BenchCase[] {
   const p = join(root, SPEC);
@@ -39,13 +39,15 @@ export async function runBench(root: string, mods: Module[], c: BenchCase, log: 
   return c.app ? runApp(root, mods, m, c, log) : runKernel(root, mods, m, c, log, budget);
 }
 
-async function runKernel(root: string, mods: Module[], m: Module, c: BenchCase, log: (s: string) => void, budget: number): Promise<BenchResult> {
-  const id = `${c.file}::${c.function}`, py = m.lang === "python", same = mods.filter((x) => x.lang === m.lang);
+export interface Kernel { crate: string; artifact: string; binary: string; ms: number; files: Files; fn: PortedFn; records: RecordDef[] }
+/** Port one function, build it and put the library where its runtime can load it. */
+export async function buildKernel(root: string, mods: Module[], m: Module, fn: string, log: (s: string) => void): Promise<Kernel> {
+  const id = `${m.file}::${fn}`, py = m.lang === "python", same = mods.filter((x) => x.lang === m.lang);
   const name = `rz_${createHash("sha256").update(root + id).digest("hex").slice(0, 10)}`; // one crate dir per benchmark keeps rebuilds incremental
-  log(`Porting ${c.function} to Rust`);
-  const b = bindingCrate(transpile(same, { roots: [id] }), same, [id], name);
+  log(`Porting ${fn} to Rust`);
+  const t = transpile(same, { roots: [id] }), b = bindingCrate(t, same, [id], name);
   const bad = b.blocked.get(id);
-  if (bad) throw new UserError(`\`${c.function}\` cannot be benchmarked: ${bad.reason}${bad.line ? ` (line ${bad.line})` : ""}`);
+  if (bad) throw new UserError(`\`${fn}\` cannot be ported: ${bad.reason}${bad.line ? ` (line ${bad.line})` : ""}`);
   log("Compiling with cargo build --release");
   const built = await compile(name, b.files, "build");
   if (built.status !== "ok") throw new Error(`The generated crate did not compile:\n${built.output}`);
@@ -55,9 +57,16 @@ async function runKernel(root: string, mods: Module[], m: Module, c: BenchCase, 
   mkdirSync(art, { recursive: true });
   const dest = join(art, `${name}${py ? (process.platform === "win32" ? ".pyd" : ".so") : ".node"}`);
   if (!existsSync(dest)) copyFileSync(join(cacheDir(), "target", "release", lib), dest);
+  return { crate: name, artifact: art, binary: dest, ms: built.ms, files: b.files, fn: b.exports[0], records: t.records };
+}
+export const HARNESS_ENV = { PYTHONDONTWRITEBYTECODE: "1", NODE_NO_WARNINGS: "1", PYTHONIOENCODING: "utf-8" };
+export const harness = (py: boolean): string => join(import.meta.dirname, py ? "bench_harness.py" : "bench_harness.mjs");
+
+async function runKernel(root: string, mods: Module[], m: Module, c: BenchCase, log: (s: string) => void, budget: number): Promise<BenchResult> {
+  const py = m.lang === "python", k = await buildKernel(root, mods, m, c.function!, log);
   const go = async (variant: string): Promise<any> => {
-    const spec = JSON.stringify({ root, file: c.file, function: c.function, setup: c.setup, fixtures: c.fixtures, variant, artifact: art, crate: name, budget });
-    const r = await run(py ? (await findPython())! : process.execPath, [join(import.meta.dirname, py ? "bench_harness.py" : "bench_harness.mjs"), spec], { cwd: root, timeoutMs: 300_000, env: { PYTHONDONTWRITEBYTECODE: "1", NODE_NO_WARNINGS: "1", PYTHONIOENCODING: "utf-8" } });
+    const spec = JSON.stringify({ root, file: c.file, function: c.function, setup: c.setup, fixtures: c.fixtures, variant, artifact: k.artifact, crate: k.crate, budget });
+    const r = await run(py ? (await findPython())! : process.execPath, [harness(py), spec], { cwd: root, timeoutMs: 300_000, env: HARNESS_ENV });
     if (r.code !== 0) throw new Error(`The ${variant} run failed: ${r.stderr.trim().split("\n").slice(-3).join(" ")}`);
     return JSON.parse(r.stdout.trim().split("\n").at(-1)!);
   };
@@ -68,7 +77,7 @@ async function runKernel(root: string, mods: Module[], m: Module, c: BenchCase, 
   const original = side(await go("original"));
   log("Timing Rust");
   const rust = side(await go("rust"));
-  return { case: c.name, file: c.file, function: c.function!, mode: "ffi", original, rust, speedup: original.medianMs / rust.medianMs, verified: difference === null, difference, items: c.items ?? null, unit: c.unit ?? null, runtime: py ? (await detectToolchain()).python ?? "Python" : `Node ${process.version}`, buildMs: built.ms };
+  return { case: c.name, file: c.file, function: c.function!, mode: "ffi", original, rust, speedup: original.medianMs / rust.medianMs, verified: difference === null, difference, items: c.items ?? null, unit: c.unit ?? null, runtime: py ? (await detectToolchain()).python ?? "Python" : `Node ${process.version}`, buildMs: k.ms };
 }
 
 async function runApp(root: string, mods: Module[], m: Module, c: BenchCase, log: (s: string) => void): Promise<BenchResult> {

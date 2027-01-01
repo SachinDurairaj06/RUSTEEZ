@@ -6,13 +6,13 @@ import { join } from "node:path";
 
 export interface RunResult { code: number; stdout: string; stderr: string; ms: number }
 
-export function run(cmd: string, args: string[], opts: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; input?: string } = {}): Promise<RunResult> {
+export function run(cmd: string, args: string[], opts: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; input?: string; onOutput?: (chunk: string) => void } = {}): Promise<RunResult> {
   return new Promise((resolve) => {
     const t0 = performance.now();
     const p = spawn(cmd, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, windowsHide: true });
     let stdout = "", stderr = "";
     const timer = setTimeout(() => { stderr += `\ntimed out after ${opts.timeoutMs} ms`; p.kill("SIGKILL"); }, opts.timeoutMs ?? 600_000);
-    p.stdout.setEncoding("utf8").on("data", (d) => { stdout += d; });
+    p.stdout.setEncoding("utf8").on("data", (d) => { stdout += d; opts.onOutput?.(d); });
     p.stderr.setEncoding("utf8").on("data", (d) => { stderr += d; });
     p.stdin.on("error", () => {});
     p.stdin.end(opts.input ?? "");
@@ -24,7 +24,7 @@ export function run(cmd: string, args: string[], opts: { cwd?: string; env?: Rec
 
 /** Build cache. Short on purpose: Windows linkers stop at 260-character paths. */
 export function cacheDir(): string {
-  const dir = process.env.RUSTEZ_CACHE || join(tmpdir(), "rustez");
+  const dir = process.env.RUSTEEZ_CACHE || join(tmpdir(), "rusteez");
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -32,7 +32,7 @@ export function cacheDir(): string {
 let python: Promise<string | null> | undefined;
 export function findPython(): Promise<string | null> {
   return python ??= (async () => {
-    for (const c of [process.env.RUSTEZ_PYTHON, "python3", "python", "py"]) {
+    for (const c of [process.env.RUSTEEZ_PYTHON, "python3", "python", "py"]) {
       if (c && (await run(c, ["-c", "import sys; sys.exit(sys.version_info < (3, 9))"])).code === 0) return c;
     }
     return null;
@@ -70,7 +70,7 @@ async function detect(): Promise<Toolchain> {
       if (r.code === 0) {
         const host = (await run("rustc", [...(tc ? [`+${tc}`] : []), "-vV"])).stdout;
         const gnuWindows = host.includes("windows-gnu");
-        return { ...found, canLink: true, toolchain: tc, gnuWindows, cc: !gnuWindows || (await run("gcc", ["--version"])).code === 0, note: tc ? `The default toolchain cannot link, so RUSTEZ uses ${tc}.` : "Ready." };
+        return { ...found, canLink: true, toolchain: tc, gnuWindows, cc: !gnuWindows || (await run("gcc", ["--version"])).code === 0, note: tc ? `The default toolchain cannot link, so RUSTEEZ uses ${tc}.` : "Ready." };
       }
       if (!gnu) break;
     }

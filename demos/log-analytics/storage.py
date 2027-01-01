@@ -1,4 +1,4 @@
-"""Persistence layer. Dominated by I/O, so RUSTEZ should recommend keeping it."""
+"""Persistence layer. Dominated by I/O, so RUSTEEZ should recommend keeping it."""
 import json
 import sqlite3
 

@@ -12,7 +12,7 @@ You need Node 22.18+, Python 3.9+ and stable Rust. Tests that need a missing too
 
 - `npm run test:unit` takes a few seconds and compiles little.
 - `npm run test:native` compiles real extensions.
-- `npm run rustez studio` serves the built Studio. `npm run dev` runs Vite for work on the interface, and passes API calls to it.
+- `npm run rusteez studio` serves the built Studio. `npm run dev` runs Vite for work on the interface, and passes API calls to it.
 
 ## Reporting a wrong port
 
@@ -21,7 +21,7 @@ Send the smallest function that shows it, the arguments, and both results. A por
 ## Changing the engine
 
 1. Add the function to `test/fixtures/kernels.py`, `idioms.py`, `kernels.ts` or `idioms.ts`, with arguments in `CASES`. Include an empty input and one that raises.
-2. Run `npm run test:native`. It calls the original and the port and compares them.
+2. Run `npm run test:native`. It calls the original and the port with your cases and with generated inputs, and compares them. Set `RUSTEEZ_FUZZ_SEED` to try other inputs.
 3. If there is no exact translation, call `this.no("reason", line)`. Refusing is always better than guessing.
 
 Change the speedup ranges in `inspect.ts` only together with a measurement in `docs/CALIBRATION.md`.

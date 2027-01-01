@@ -1,6 +1,6 @@
 """Service report: `python app.py [lines]` prints latency, errors and top error patterns.
 
-Plain standard-library Python. RUSTEZ promotes the whole program to a standalone Rust binary.
+Plain standard-library Python. RUSTEEZ promotes the whole program to a standalone Rust binary.
 """
 import sys
 

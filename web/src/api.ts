@@ -4,17 +4,19 @@ import type { Component } from "../../src/engine/inspect.ts";
 import type { Promotion } from "../../src/engine/promote.ts";
 import type { Rustified } from "../../src/engine/rustify.ts";
 import type { Toolchain } from "../../src/engine/toolchain.ts";
+import type { Evidence, Progress, drift } from "../../src/engine/verify.ts";
 import type { summary } from "../../src/server/server.ts";
 import type { publicSettings } from "../../src/settings.ts";
 
-export type { BenchCase, BenchResult, CompileStatus, Component, Promotion, Rustified, Toolchain };
+export type Drift = ReturnType<typeof drift>;
+export type { BenchCase, BenchResult, CompileStatus, Component, Evidence, Progress, Promotion, Rustified, Toolchain };
 export type Scan = ReturnType<typeof summary>;
 export type Settings = ReturnType<typeof publicSettings>;
 export type AiResult = Rustified & { check?: CompileStatus };
 export interface Status { version: string; toolchain: Toolchain; settings: Settings; demos: { name: string; title: string; description: string; cases: number }[] }
 export type Source = { kind: "demo"; name: string } | { kind: "folder"; path: string } | { kind: "git"; url: string } | { kind: "files"; name?: string; files: { file: string; source: string }[] };
 
-const offline = () => new Error("The RUSTEZ server is not answering. Start it again with `npm start`.");
+const offline = () => new Error("The RUSTEEZ server is not answering. Start it again with `npm start`.");
 const post = (path: string, body: unknown) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => { throw offline(); });
 
 export async function call<T>(path: string, body?: unknown): Promise<T> {
@@ -25,7 +27,7 @@ export async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 
 /** Long calls report progress as one JSON object per line. */
-export async function stream<T>(path: string, body: unknown, log: (m: string) => void): Promise<T> {
+export async function stream<T, L = string>(path: string, body: unknown, log: (m: L) => void): Promise<T> {
   const r = await post(path, body);
   if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).error ?? `The server answered ${r.status}.`);
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();

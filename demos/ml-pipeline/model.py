@@ -1,4 +1,4 @@
-"""Inference wrapper. The forward pass runs in PyTorch, so RUSTEZ should leave it alone."""
+"""Inference wrapper. The forward pass runs in PyTorch, so RUSTEEZ should leave it alone."""
 import torch
 
 

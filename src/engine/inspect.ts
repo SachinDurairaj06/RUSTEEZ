@@ -1,4 +1,4 @@
-// RUSTEZ Inspector: every function and class of a project as a component with a verdict.
+// RUSTEEZ Inspector: every function and class of a project as a component with a verdict.
 import { TEST_RE } from "./parse.ts";
 import type { Module, Type } from "./ir.ts";
 import type { FnReport, Profile } from "./analyze.ts";

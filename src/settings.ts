@@ -1,4 +1,4 @@
-// Provider settings: saved by the Studio in ~/.rustez/settings.json, or taken from the environment / .env.
+// Provider settings: saved by the Studio in ~/.rusteez/settings.json, or taken from the environment / .env.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -11,16 +11,16 @@ export interface Settings {
   ollama: { model: string; baseUrl: string };
 }
 
-const home = () => process.env.RUSTEZ_HOME || join(homedir(), ".rustez");
+const home = () => process.env.RUSTEEZ_HOME || join(homedir(), ".rusteez");
 const path = () => join(home(), "settings.json");
 
 export function loadSettings(): Settings {
   const env = process.env;
   const base: Settings = {
-    provider: (["builtin", "anthropic", "openai", "ollama"] as const).find((p) => p === env.RUSTEZ_PROVIDER) ?? "builtin",
-    anthropic: { apiKey: env.ANTHROPIC_API_KEY ?? "", model: env.RUSTEZ_ANTHROPIC_MODEL || "claude-opus-5-6" },
-    openai: { apiKey: env.OPENAI_API_KEY ?? "", model: env.RUSTEZ_OPENAI_MODEL || "gpt-5", baseUrl: env.OPENAI_BASE_URL || "https://api.openai.com/v1" },
-    ollama: { model: env.RUSTEZ_OLLAMA_MODEL || "qwen2.5-coder", baseUrl: env.OLLAMA_HOST || "http://127.0.0.1:11434" },
+    provider: (["builtin", "anthropic", "openai", "ollama"] as const).find((p) => p === env.RUSTEEZ_PROVIDER) ?? "builtin",
+    anthropic: { apiKey: env.ANTHROPIC_API_KEY ?? "", model: env.RUSTEEZ_ANTHROPIC_MODEL || "claude-opus-5-6" },
+    openai: { apiKey: env.OPENAI_API_KEY ?? "", model: env.RUSTEEZ_OPENAI_MODEL || "gpt-5", baseUrl: env.OPENAI_BASE_URL || "https://api.openai.com/v1" },
+    ollama: { model: env.RUSTEEZ_OLLAMA_MODEL || "qwen2.5-coder", baseUrl: env.OLLAMA_HOST || "http://127.0.0.1:11434" },
   };
   if (!existsSync(path())) return base;
   let saved: any = {};
