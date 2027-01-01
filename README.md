@@ -24,7 +24,7 @@ From a clone of this repository:
 npm install && npm start
 ```
 
-The Studio opens at `http://localhost:4747`. Press **Race it** on a demo: RUSTEZ ports the functions, compiles them, and times both versions on your machine. The first run also downloads and compiles the Rust dependencies, which takes a minute or two.
+The Studio opens at `http://localhost:4747`. Press **Race it** on a demo: RUSTEZ ports the functions, compiles them, and times both versions on your machine. The first run also downloads and compiles the Rust dependencies. That took 24 seconds on the laptop below, without the download.
 
 You need [Node](https://nodejs.org) 22.18 or newer. Python 3.9+ is needed to read Python code, and [Rust](https://rustup.rs) to compile and benchmark. Without Rust, RUSTEZ still scans, ports and gives you the build commands. `npm run rustez doctor` shows what it found.
 

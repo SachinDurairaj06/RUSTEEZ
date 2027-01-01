@@ -105,6 +105,7 @@ test("odd code is refused, never a crash", { skip }, async () => {
   const { modules } = await fromFiles([
     { file: "a.py", source: "x = x\ndef f() -> int:\n    return x\ndef g(a: list[int]) -> int:\n    return sum(zip(*a))\ndef h(s: str) -> str:\n    return s.replace()\n" },
     { file: "b.js", source: "export function f(a) { return Object.entries(); }\nexport function g() { return [].map(); }" },
+    { file: "c.js", source: "const [a, b] = 'x=y'.split('=');\nif (b === undefined) console.log(a);\nexport function k(v) { return v.missing(); }" },
   ]);
   const t = transpile(modules);
   assert.equal(t.ported.length, 0);

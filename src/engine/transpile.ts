@@ -224,7 +224,7 @@ class Transpiler {
     for (const g of ghosts) {
       const env = new Map<string, Type>();
       g.fn?.params.forEach((p) => env.set(p.name, p.ann ?? UNK));
-      this.enter({ id: "", mod: g.mod, fn: g.fn ?? ({ params: [] } as any), env, ret: UNK, mutParams: new Set(), annotated: new Set(), files: new Set() });
+      this.enter({ id: "", mod: g.mod, fn: g.fn ?? ({ params: [], body: g.body } as any), env, ret: UNK, mutParams: new Set(), annotated: new Set(), files: new Set() });
       const before = this.changed;
       for (let i = 0; i < 2; i++) this.inferBlock(g.body);
       this.changed = before || this.evidenceChanged;
@@ -315,7 +315,8 @@ class Transpiler {
   inferBlock(b: Stmt[]): void {
     for (const s of b) {
       if (!this.tolerant) { this.infer(s); continue; }
-      try { this.infer(s); } catch (e) { if (!(e instanceof Unsupported)) throw e; }
+      // this code is only read for type hints, so whatever goes wrong here costs one hint and not the scan
+      try { this.infer(s); } catch { /* no hint */ }
     }
   }
   bindType(target: Expr, t: Type): void {
