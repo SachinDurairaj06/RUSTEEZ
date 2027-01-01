@@ -80,7 +80,10 @@ fn guard<T: Send>(py: Python<'_>, f: impl FnOnce() -> T + Send) -> PyResult<T> {
             "TypeError" => PyTypeError::new_err(text.to_string()),
             "ZeroDivisionError" => PyZeroDivisionError::new_err(text.to_string()),
             "OverflowError" => PyOverflowError::new_err(text.to_string()),
-            _ if msg.contains("key not found") => PyKeyError::new_err(msg),
+            "AssertionError" => PyAssertionError::new_err(text.to_string()),
+            "NotImplementedError" => PyNotImplementedError::new_err(text.to_string()),
+            "RuntimeError" => PyRuntimeError::new_err(text.to_string()),
+            _ if msg.contains("no entry found for key") => PyKeyError::new_err(msg),
             _ if msg.contains("overflow") => PyOverflowError::new_err(format!("{msg} (the port uses 64-bit integers)")),
             _ if msg.contains("index out of bounds") => PyIndexError::new_err(msg),
             _ => PyRuntimeError::new_err(msg),
@@ -113,6 +116,15 @@ lto = "thin"
 codegen-units = 1
 # Python integers never wrap: fail loudly instead of returning a wrong number.
 overflow-checks = true
+`;
+
+export const NAPI_BUILD = `fn main() {
+    // napi-build looks for libnode.dll on windows-gnu, where symbols resolve at load time instead.
+    let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") && std::env::var_os("CARGO_CFG_WINDOWS").is_some();
+    if !gnu {
+        napi_build::setup();
+    }
+}
 `;
 
 export interface BindingCrate { name: string; kind: Binding; files: Files; exports: PortedFn[]; blocked: Map<string, Blocker> }
@@ -158,7 +170,7 @@ export function bindingCrate(t: Transpiled, mods: Module[], want: string[], name
     ...(kind === "pyo3"
       ? { "pyproject.toml": `[build-system]\nrequires = ["maturin>=1.7,<2"]\nbuild-backend = "maturin"\n\n[project]\nname = "${name}"\nversion = "0.1.0"\nrequires-python = ">=3.9"\n\n[tool.maturin]\nfeatures = ["pyo3/extension-module"]\n` }
       : {
-        "build.rs": `fn main() {\n    // napi-build looks for libnode.dll on windows-gnu, where symbols resolve at load time instead.\n    let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") && std::env::var_os("CARGO_CFG_WINDOWS").is_some();\n    if !gnu {\n        napi_build::setup();\n    }\n}\n`,
+        "build.rs": NAPI_BUILD,
         "package.json": JSON.stringify({ name: name.replace(/_/g, "-"), version: "0.1.0", main: "index.js", types: "index.d.ts", napi: { binaryName: name }, scripts: { build: "napi build --platform --release" }, devDependencies: { "@napi-rs/cli": "^3" } }, null, 2) + "\n",
       }),
   };

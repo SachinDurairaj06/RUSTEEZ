@@ -385,7 +385,7 @@ function func(name: string, fn: N, outer: N, opts: { cls?: string; exported?: bo
 }
 
 export function parseJs(file: string, source: string): Module {
-  const m: Module = { file, lang: "js", source, funcs: [], classes: [], consts: [], top: [], main: [], imports: [], records: [] };
+  const m: Module = { file, lang: "js", source, rust: "", funcs: [], classes: [], consts: [], top: [], main: [], imports: [], records: [] };
   let ast: N;
   try {
     const ts = /\.[cm]?tsx?$/.test(file);

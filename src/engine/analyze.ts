@@ -27,7 +27,7 @@ function resolveLib(m: Module, e: Expr): string {
   return imp ? [imp.module.replace(/^node:/, ""), ...(imp.name ? [imp.name] : []), ...rest].join(".") : d;
 }
 
-interface Raw { m: Module; f: Func; id: string; depth: number; findings: Finding[]; calls: { id: string; depth: number }[]; libs: Set<string>; ops: Record<string, number>; selfCalls: number }
+interface Raw { m: Module; f: Func; id: string; depth: number; findings: Finding[]; calls: { id: string; depth: number }[]; /** the deepest loop */ loopLine: number; libs: Set<string>; ops: Record<string, number>; selfCalls: number }
 
 export function analyze(mods: Module[]): FnReport[] {
   const ok = mods.filter((m) => !m.error), raws = new Map<string, Raw>();
@@ -45,7 +45,7 @@ export function analyze(mods: Module[]): FnReport[] {
 
 function findTarget(m: Module, f: Func, e: Expr, mods: Module[]): string | null {
   const d = dotted(e);
-  if (!d) return e.k === "attr" ? method(e.name, mods) : null;
+  if (!d) return e.k === "attr" && !(e.e.k === "call" && dotted(e.e.fn) === "super") ? method(e.name, mods) : null;
   const parts = d.split(".");
   if ((parts[0] === "self" || parts[0] === "this") && parts.length === 2 && f.cls) return m.classes.find((c) => c.name === f.cls)?.methods.some((x) => x.name === parts[1]) ? `${m.file}::${f.cls}.${parts[1]}` : null;
   const local = (mod: Module, n: string) => mod.funcs.some((x) => x.name === n) ? `${mod.file}::${n}` : mod.classes.some((c) => c.name === n) ? `${mod.file}::${n}.__init__` : null;
@@ -67,7 +67,7 @@ function method(name: string, mods: Module[]): string | null {
 
 function scan(m: Module, f: Func, mods: Module[]): Raw {
   const id = fnId(m.file, f), py = m.lang === "python";
-  const r: Raw = { m, f, id, depth: 0, findings: [], calls: [], libs: new Set(), ops: {}, selfCalls: 0 };
+  const r: Raw = { m, f, id, depth: 0, loopLine: f.line, findings: [], calls: [], libs: new Set(), ops: {}, selfCalls: 0 };
   const seen = new Set<string>();
   const add = (kind: FindingKind, line: number, title: string, why: string, points: number) => {
     if (seen.has(kind)) return; // one finding per pattern: the first place it happens
@@ -79,17 +79,22 @@ function scan(m: Module, f: Func, mods: Module[]): Raw {
   f.params.forEach((p) => { if (p.ann?.t === "list") lists.add(p.name); if (p.ann?.t === "str") strs.add(p.name); });
   walk(f.body, (n) => { if (n.k === "assign" && n.target.k === "name") { if (n.value.k === "list" || (n.value.k === "comp" && n.value.kind === "list")) lists.add(n.target.id); if (n.value.k === "str" || n.value.k === "fstr") strs.add(n.target.id); } });
 
+  // connections, sessions and cursors: methods on them wait on I/O too
+  const handles = new Set<string>();
+  walk(f.body, (n) => { if (n.k === "assign" && n.target.k === "name" && n.value.k === "call") { const lib = resolveLib(m, n.value.fn), head = dotted(n.value.fn).split(".")[0]; if ((m.imports.some((i) => i.as === head) && IO.test(lib)) || handles.has(head)) handles.add(n.target.id); } });
+
+  const deepen = (d: number, line: number) => { if (d > r.depth) { r.depth = d; r.loopLine = line; } };
   const expr = (e: Expr | null, d: number): void => {
     if (!e) return;
     const line = e.line ?? f.line;
     switch (e.k) {
       case "comp": {
         let x = d;
-        for (const g of e.gens) { expr(g.iter, x); x++; r.depth = Math.max(r.depth, x); g.ifs.forEach((c) => expr(c, x)); }
+        for (const g of e.gens) { expr(g.iter, x); x++; deepen(x, line); g.ifs.forEach((c) => expr(c, x)); }
         op("alloc", d + 1); expr(e.elt, x); if (e.val) expr(e.val, x);
         return;
       }
-      case "reduce": expr(e.iter, d); expr(e.init, d); r.depth = Math.max(r.depth, d + 1); expr(e.body, d + 1); return;
+      case "reduce": expr(e.iter, d); expr(e.init, d); deepen(d + 1, line); expr(e.body, d + 1); return;
       case "block": stmts(e.body, d); return;
       case "bin": op(["+", "-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>", ">>>"].includes(e.op) ? "numeric" : "other", d); break;
       case "index": op("index", d); if (e.e.k === "name" && strs.has(e.e.id) && d > 0) { op("string", d); add("chars", line, "Character-by-character string access", py ? "Every `s[i]` allocates a one-character `str` object." : "Indexing builds a one-character string per step.", 10); } break;
@@ -100,6 +105,7 @@ function scan(m: Module, f: Func, mods: Module[]): Raw {
       case "call": {
         const lib = resolveLib(m, e.fn), name = e.fn.k === "attr" ? e.fn.name : lib, t = findTarget(m, f, e.fn, mods);
         if (t) { r.calls.push({ id: t, depth: d }); if (t === id) r.selfCalls++; }
+        else if (handles.has(dotted(e.fn).split(".")[0])) { op("io", d + 1); if (d > 0) add("io", line, `I/O in a loop (\`${lib}\`)`, "Each iteration waits. Batch the calls; Rust would wait just as long.", 6); }
         else if (lib) {
           const top = m.imports.some((i) => i.as === dotted(e.fn).split(".")[0]) || /^(open|fetch|JSON)\b/.test(lib) ? lib : "";
           if (top) r.libs.add(top.split(".")[0].startsWith("@") ? top : top.split(/[./]/)[0]);
@@ -112,11 +118,11 @@ function scan(m: Module, f: Func, mods: Module[]): Raw {
         }
         if (/^[A-Z_]+$/.test(dotted(e.fn).split(".")[0]) && ["findall", "finditer", "sub", "match", "search", "split", "test"].includes(name)) { op("regex", d + 1); add("regex", line, "Regex scan", "Every match becomes an interpreter object; Rust iterates over borrowed slices.", d > 0 ? 9 : 6); }
         if (STR_M.has(name)) { op("string", d); }
-        if (ROWS.has(name)) { r.depth = Math.max(r.depth, d + 1); add("rows", line, `Row-wise pandas \`.${name}()\``, "Boxes every row into a Series. Vectorise it, or port the loop.", 24); }
+        if (ROWS.has(name)) { deepen(d + 1, line); add("rows", line, `Row-wise pandas \`.${name}()\``, "Boxes every row into a Series. Vectorise it, or port the loop.", 24); }
         if (["sorted", "sort"].includes(name) && d > 0) add("sort", line, "Sorting inside a loop", "O(n log n) work repeated on every iteration.", 8);
         if ((name === "pop" && e.args[0]?.k === "num" && e.args[0].v === "0") || name === "shift") { if (d > 0) add("shift", line, "Removing from the front of an array in a loop", "Each call moves all remaining elements. Use a deque.", 10); }
         if (["append", "push", "get", "set", "add", "setdefault", "has"].includes(name)) op("collections", d);
-        if (["map", "filter", "forEach", "flatMap", "find", "some", "every", "sum", "any", "all", "max", "min"].includes(name) && e.args.length) r.depth = Math.max(r.depth, d + (e.args[0].k === "comp" ? 0 : name === "max" || name === "min" ? (e.args.length > 1 ? 0 : 1) : 1));
+        if (["map", "filter", "forEach", "flatMap", "find", "some", "every", "sum", "any", "all", "max", "min"].includes(name) && e.args.length) deepen(d + (e.args[0].k === "comp" ? 0 : name === "max" || name === "min" ? (e.args.length > 1 ? 0 : 1) : 1), line);
         break;
       }
     }
@@ -129,7 +135,7 @@ function scan(m: Module, f: Func, mods: Module[]): Raw {
     switch (s.k) {
       case "for": case "while": {
         if (s.k === "for") { expr(s.iter, d); if (s.iter.k === "name" && strs.has(s.iter.id)) { op("string", d + 1); add("chars", line, "Iterates over characters", py ? "Each character becomes a `str` object." : "Each character becomes a string.", 10); } }
-        r.depth = Math.max(r.depth, d + 1);
+        deepen(d + 1, line);
         if (s.k === "while") expr(s.test, d + 1);
         stmts(s.body, d + 1);
         return;
@@ -158,12 +164,13 @@ function report(r: Raw, eff: number, hot: boolean): FnReport {
   const own = r.depth, base = [0, 24, 50, 70, 80][Math.min(own, 4)];
   const findings = [...r.findings];
   const interp = py ? "the interpreter dispatches bytecode and boxes every number" : "the JIT still bounds-checks, guards types and allocates";
-  if (own >= 2) findings.unshift({ kind: "nested-loop", line: f.line, title: `${own} nested loops`, why: `The innermost statement runs O(n${own === 2 ? "²" : own === 3 ? "³" : "⁴"}) times, and ${interp}.`, points: base });
-  else if (own === 1) findings.unshift({ kind: "loop", line: f.line, title: "Loop over the input", why: `Each step costs far more than the work it does, because ${interp}.`, points: base });
+  if (own >= 2) findings.unshift({ kind: "nested-loop", line: r.loopLine, title: `${own} nested loops`, why: `The innermost statement runs O(n${own === 2 ? "²" : own === 3 ? "³" : "⁴"}) times, and ${interp}.`, points: base });
+  else if (own === 1) findings.unshift({ kind: "loop", line: r.loopLine, title: "Loop over the input", why: `Each step costs far more than the work it does, because ${interp}.`, points: base });
   if (eff > own) findings.push({ kind: "nested-loop", line: f.line, title: `Calls looping functions from ${own ? "a loop" : "its body"}`, why: `Together with its callees the work nests ${eff} loops deep.`, points: Math.min(18, (eff - own) * 8) });
   if (r.selfCalls > 1) findings.unshift({ kind: "recursion", line: f.line, title: "Branching recursion", why: `Calls itself ${r.selfCalls} times per step; ${py ? "every Python call builds a frame object" : "call overhead dominates"}.`, points: 52 });
   else if (r.selfCalls === 1) findings.push({ kind: "recursion", line: f.line, title: "Recursion", why: py ? "Every Python call builds a frame object." : "Call overhead per step.", points: 14 });
-  if (own > 0 && g("numeric") + g("index") > 12) findings.push({ kind: "numeric", line: f.line, title: "Scalar arithmetic in the inner loop", why: py ? "Every intermediate result is a heap-allocated object. In Rust it is one register." : "Numbers are doubles with type guards; Rust keeps them in registers and can vectorise.", points: 10 });
+  if (own > 0 && g("numeric") + g("index") > 12) findings.push({ kind: "numeric", line: r.loopLine, title: "Scalar arithmetic in the inner loop", why: py ? "Every intermediate result is a heap-allocated object. In Rust it is one register." : "Numbers are doubles with type guards; Rust keeps them in registers and can vectorise.", points: 10 });
+  else if (own > 0 && g("string")) findings.push({ kind: "chars", line: r.loopLine, title: "String work in the loop", why: py ? "Every strip, split or replace allocates a new `str`. Rust borrows slices of the input." : "Every call allocates a new string. Rust borrows slices of the input.", points: 8 });
   if (hot) findings.push({ kind: "loop", line: f.line, title: "Called from a loop elsewhere", why: "Its cost is multiplied by the caller's iteration count.", points: 8 });
 
   const scores: [Profile, number][] = [["numeric", g("numeric") + g("index") * 0.7], ["string", g("string") * 2.5], ["regex", g("regex") * 3], ["collections", g("collections") * 1.5 + g("json") * 3 + g("alloc")]];

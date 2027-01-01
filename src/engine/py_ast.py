@@ -257,12 +257,15 @@ class Conv:
             else:
                 return [self.ostmt(n, "raise of a computed exception")]
             return [{"k": "raise", "name": name, "msg": msg}]
+        if t is ast.Assert:
+            return [dict(k="if", line=n.lineno, test=self.e(ast.copy_location(ast.UnaryOp(ast.Not(), n.test), n.test)), orelse=[],
+                         body=[dict(k="raise", line=n.lineno, name="AssertionError", msg=self.e(n.msg) if n.msg else None)])]
         if t is ast.With and len(n.items) == 1 and isinstance(n.items[0].optional_vars, ast.Name):
             it = n.items[0]
             return [{"k": "with", "e": self.e(it.context_expr), "as": it.optional_vars.id, "body": self.body(n.body)}]
         names = {ast.Try: "try/except", ast.FunctionDef: "nested function", ast.ClassDef: "nested class",
                  ast.With: "with block", ast.AsyncFor: "async for", ast.AsyncWith: "async with", ast.Global: "global",
-                 ast.Nonlocal: "nonlocal", ast.Assert: "assert", ast.Delete: "del", ast.For: "for/else",
+                 ast.Nonlocal: "nonlocal", ast.Delete: "del", ast.For: "for/else",
                  ast.While: "while/else", ast.Match: "match"}
         if t is ast.Delete and all(isinstance(x, ast.Subscript) and not isinstance(x.slice, ast.Slice) for x in n.targets):
             # `del d[k]` is `d.pop(k)` without the value, for dicts and lists alike

@@ -17,3 +17,7 @@ export function makeDocs(n: number): string[] {
 export function makeVectors(n: number, dim: number): Float64Array {
   return Float64Array.from({ length: n * dim }, (_, i) => ((i * 48271) % 1000) / 1000);
 }
+export function makeOrders(n: number) {
+  const regions = ["north", "south", "east", "west"];
+  return Array.from({ length: n }, (_, i) => ({ region: regions[i % 4], product: "p" + (i % 50), quantity: i % 9, price: (i % 400) / 4 }));
+}

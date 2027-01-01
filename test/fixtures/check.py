@@ -48,7 +48,7 @@ CASES = {
     "rotate": [([[1, 2], [3, 4]],), ([],)], "bubble": [(x,) for x in I], "stack": [(x,) for x in I],
     "compress": [(s,) for s in S], "vowels": [(s,) for s in S],
     "chained": [(x,) for x in (-1, 0, 1, 5, 10, 11, 100)],
-    "defaults": [(3,), (3, 0.5), (3, 1.0, "é")], "raises": [(1,), (-1,)],
+    "defaults": [(3,), (3, 0.5), (3, 1.0, "é")], "raises": [(1,), (-1,)], "constants": [(1,), (5,)], "asserts": [(1,), (-1,), (7,)],
     "spans": [(s,) for s in S],
     "merge_pairs": [(["a", "b", "a", "b", "b"], "a", "b"), ([], "a", "b"), (["a"], "a", "b")],
     "trig": [(0.0,), (1.25,), (-3.0,)], "char_codes": [(s,) for s in S],

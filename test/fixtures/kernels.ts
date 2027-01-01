@@ -112,3 +112,11 @@ export function someEvery(xs: number[]): boolean[] { return [xs.some((x) => x > 
 export function stats(xs: number[]): { mean: number; max: number; n: number } { let s = 0; let max = -Infinity; for (const x of xs) { s += x; if (x > max) max = x; } return { mean: s / xs.length, max, n: xs.length }; }
 export function fails(x: number): number { if (x < 0) throw new Error("negative"); return Math.sqrt(x); }
 export function bytes(data: Float64Array): number { let s = 0; for (let i = 0; i < data.length; i++) s += data[i]; return s; }
+const DEPTH = 100;
+const MAX = DEPTH;
+const SLOT = "$" + "proto";
+const WORDS = ["a", "b"];
+const LITERAL = "lit";
+export function constants(x: number): string[] { return x > MAX ? WORDS : [SLOT, `${MAX}`, WORDS[0]]; }
+export function slot(name: string): string { if (name === "x") return SLOT; return name === LITERAL ? LITERAL + LITERAL.length : name === "z" ? LITERAL : name; }
+export function maskOf(bits: number): number { return (0xff << (8 - bits)) & 0xff; }

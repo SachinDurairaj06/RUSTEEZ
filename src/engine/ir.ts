@@ -69,6 +69,8 @@ export interface RecordDef { name: string; fields: { name: string; ann: Type | n
 export interface ClassDef { name: string; line: number; endLine: number; methods: Func[]; bases: string[] }
 export interface Module {
   file: string; lang: Lang; source: string; error?: string;
+  /** name of the Rust module, unique in the project */
+  rust: string;
   funcs: Func[]; classes: ClassDef[]; consts: Extract<Stmt, { k: "assign" }>[];
   top: Stmt[]; main: Stmt[]; imports: Import[]; records: RecordDef[];
 }

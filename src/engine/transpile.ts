@@ -1,5 +1,4 @@
 // Typed IR -> Rust. Infers types to a fixpoint, then generates code; anything it cannot port faithfully throws Unsupported.
-import { basename } from "node:path";
 import { dotted, walk, type Expr, type Func, type Module, type RecordDef, type Stmt, type Type } from "./ir.ts";
 import { after, blockEvent, diverges, event, parents, reads, stringBuilders, targetNames, type Mutates, type Parent } from "./flow.ts";
 import { BOOL, CHAR, FLOAT, INT, NONE, STR, UNK, Unsupported, bare, ident, isCharLit, isCopy, isShared, join, known, list, opt, paren, rustChar, rustStr, same, show, snake, strip } from "./types.ts";
@@ -15,8 +14,10 @@ export interface Transpiled {
   usesRegex: boolean;
   notes: string[];
 }
+/** Emitted as a Rust `const`. Anything else becomes a `LazyLock`, which has to be dereferenced. */
+const isConst = (e: Expr): boolean => e.k === "num" || e.k === "bool" || (e.k === "un" && e.op === "-" && isConst(e.e)) || (e.k === "bin" && ["+", "-", "*"].includes(e.op) && isConst(e.l) && isConst(e.r));
+
 export const fnId = (file: string, f: Func): string => `${file}::${f.cls ? `${f.cls}.` : ""}${f.name}`;
-export const modName = (file: string): string => { const b = snake(basename(file).replace(/\.\w+$/, "")); return ["lib", "main", "rt", "records"].includes(b) ? `${b}_mod` : b; };
 export const MAIN = "__main__";
 
 type Kind = "own" | "ref" | "slice" | "mutref";
@@ -134,8 +135,8 @@ class Transpiler {
     }
     const guard = (f: F, g: () => void) => {
       try { g(); return null; } catch (err) {
-        if (err instanceof Unsupported) return { f, err };
-        throw err;
+        // one odd function must not stop a scan of thousands: refuse it, and say that this is our bug
+        return { f, err: err instanceof Unsupported ? err : new Unsupported(`internal error in RUSTEZ (${String((err as Error)?.message)}), please report it`, f.fn.line) };
       }
     };
     for (let pass = 0; pass < 15; pass++) {
@@ -172,7 +173,7 @@ class Transpiler {
       }
     }
     for (const f of cands.values()) {
-      const bad = guard(f, () => { this.enter(f); this.code.set(f.id, this.genFn(f)); });
+      const bad = guard(f, () => { this.enter(f); this.code.set(f.id, this.genFn(f).replace(/\(\*((?:\w+::)*[A-Z_][A-Z0-9_]*)\)(?=\[|\.(?!clone\(\)))/g, "$1")); });
       if (bad) return bad;
     }
     return null;
@@ -529,6 +530,7 @@ class Transpiler {
   }
 
   // ---------------------------------------------------------------- iteration
+  private iterating = new Set<Expr>();
   iter(e: Expr): Iter {
     const val = (t: Type): Shape => ({ m: "val", t }), refS = (t: Type): Shape => ({ m: isCopy(t) ? "val" : "ref", t });
     const G = (f: () => string) => this.final ? f() : "";
@@ -584,13 +586,18 @@ class Transpiler {
       }
     }
     if (e.k === "comp" && e.kind === "gen") { const c: Expr = { ...e, kind: "list" }; const t = this.ty(c); return { shape: val((t as any).e), code: G(() => `${paren(this.own(c))}.into_iter()`) }; }
-    const i = this.info(e), t = strip(i.ty);
+    // info() of some calls asks for their iterator: coming back here means neither knows this form
+    if (this.iterating.has(e)) this.no(`this form of ${dotted((e as any).fn) || "the call"}()`, e.line);
+    this.iterating.add(e);
+    let i: Info;
+    try { i = this.info(e); } finally { this.iterating.delete(e); }
+    const t = strip(i.ty);
     const r = i.place ? root(e) : undefined;
     switch (t.t) {
       case "unk": return { shape: val(UNK), code: "" };
       case "str":
         // a text file yields its lines, newline included
-        if ((e.k === "name" && this.f.files.has(e.id)) || (e.k === "call" && this.lib(e.fn) === "open")) return { shape: val(STR), root: "&str", code: G(() => `${this.srecv(e)}.split_inclusive('\n')`) };
+        if ((e.k === "name" && this.f.files.has(e.id)) || (e.k === "call" && this.lib(e.fn) === "open")) return { shape: val(STR), root: "&str", code: G(() => `${this.srecv(e)}.split_inclusive('\\n')`) };
         return { shape: val(CHAR), code: G(() => `${this.srecv(e)}.chars()`), root: r };
       case "list": case "set": return i.place
         ? { shape: refS(t.e), code: G(() => `${this.place(e)}${gone(t.e)}`), root: r }
@@ -685,7 +692,7 @@ class Transpiler {
       this.usesRegex = true;
       let p = (pre ? `(?${pre})` : "") + src;
       if (anchor) p = `\\A(?:${p})${anchor === "full" ? "\\z" : ""}`;
-      const m = modName(this.f.mod.file);
+      const m = this.f.mod.rust;
       if (!this.statics.has(m)) this.statics.set(m, new Map());
       const tbl = this.statics.get(m)!;
       if (!tbl.has(p)) tbl.set(p, `RE_${tbl.size + 1}`);
@@ -706,6 +713,7 @@ class Transpiler {
     const val = (ty: Type, gen: (w: Type) => string): Info => ({ ty, gen: (w) => this.final ? gen(w) : "" });
     const flex = (ty: Type, gen: (w: Type) => string): Info => ({ ty, flex: true, gen: (w) => this.final ? gen(w) : "" });
     const place = (ty: Type, gen: () => string): Info => ({ ty, place: true, gen: () => this.final ? gen() : "" });
+    if (!e) this.no("call with missing arguments");
     const sv = (str: () => string): Info => ({ ty: STR, gen: () => this.final ? `${paren(str())}.to_string()` : "", str });
     switch (e.k) {
       case "num": {
@@ -811,6 +819,7 @@ class Transpiler {
     }
   }
 
+  private resolving = new Set<string>();
   name(e: Extract<Expr, { k: "name" }>, place: (t: Type, g: () => string) => Info): Info {
     const t = this.f.env.get(e.id);
     if (t) return place(t, () => ident(e.id));
@@ -824,12 +833,16 @@ class Transpiler {
       if (!this.consts.has(key)) {
         const saved = this.f, cur = this.cur, fin = this.final;
         if (fin) this.no(`global \`${n}\` has no inferred type`, e.line);
+        if (this.resolving.has(key)) this.no(`global \`${n}\` is defined in terms of itself`, e.line);
+        this.resolving.add(key);
         this.f = { ...saved, mod: m, env: new Map(), annotated: new Set(), files: new Set() };
-        try { this.consts.set(key, defs[0].ann && known(defs[0].ann) ? defs[0].ann : this.ty(defs[0].value)); } finally { this.f = saved; this.cur = cur; }
+        try { this.consts.set(key, defs[0].ann && known(defs[0].ann) ? defs[0].ann : this.ty(defs[0].value)); } finally { this.f = saved; this.cur = cur; this.resolving.delete(key); }
         if (!known(this.consts.get(key)!)) { this.consts.delete(key); this.no(`global \`${n}\` starts empty and is filled in elsewhere`, e.line); }
       }
       const c = snake(n).toUpperCase(), same = m === this.f.mod;
-      return place(this.consts.get(key)!, () => same ? c : `crate::${modName(m.file)}::${c}`);
+      const path = same ? c : `crate::${m.rust}::${c}`;
+      if (defs[0].value.k === "str") return { ty: STR, gen: () => `${path}.to_string()`, str: () => path };
+      return place(this.consts.get(key)!, () => isConst(defs[0].value) ? path : `(*${path})`);
     }
     if (e.id === "NaN") return { ty: FLOAT, gen: () => "f64::NAN" };
     if (e.id === "Infinity") return { ty: FLOAT, gen: () => "f64::INFINITY" };
@@ -911,7 +924,7 @@ class Transpiler {
         return val(INT, () => {
           if (op === "|" && r.k === "num" && Number(r.v) === 0) return `${paren(this.i32(l))} as i64`;
           if (op === ">>>") return r.k === "num" && Number(r.v) === 0 ? `${paren(this.i32(l))} as u32 as i64` : `(${paren(this.i32(l))} as u32).wrapping_shr(${paren(this.i32(r))} as u32) as i64`;
-          if (op === "<<" || op === ">>") return `(${this.i32(l)}).wrapping_sh${op === "<<" ? "l" : "r"}(${paren(this.i32(r))} as u32) as i64`;
+          if (op === "<<" || op === ">>") return `(${l.k === "num" ? `${this.i32(l)} as i32` : this.i32(l)}).wrapping_sh${op === "<<" ? "l" : "r"}(${paren(this.i32(r))} as u32) as i64`;
           return `((${this.i32(l)}) ${op} (${this.i32(r)})) as i64`;
         });
       }
@@ -1204,7 +1217,7 @@ class Transpiler {
         if (pt.t === "opt" || !same(this.ty(a), pt)) return `&${paren(this.own(a, pt))}`;
         return this.ref(a);
       });
-      const m = modName(t.mod.file), here = modName(this.f.mod.file);
+      const m = t.mod.rust, here = this.f.mod.rust;
       return `${m === here ? "" : `crate::${m}::`}${snake(t.fn.name)}(${args.join(", ")})`;
     });
   }
@@ -1830,6 +1843,7 @@ class Transpiler {
       }
       case "raise": {
         const m = s.msg ? (s.msg.k === "fstr" ? s.msg.parts : s.msg.k === "str" ? [{ s: s.msg.v }] : [{ e: s.msg, spec: "" }]) : [];
+        if (this.py && !/^(Value|Key|Index|Type|ZeroDivision|Overflow|Assertion|NotImplemented|Runtime)Error$/.test(s.name)) this.notes.add(`\`${s.name}\` is raised as RuntimeError, with its name in the message.`);
         const { f, args } = this.fmt([{ s: `${s.name}: ` }, ...m]);
         return [`panic!("${f}"${args.map((a) => `, ${a}`).join("")});`];
       }
@@ -2180,22 +2194,28 @@ class Transpiler {
     const modules = new Map<string, string>();
     const ported: PortedFn[] = [];
     const byMod = new Map<string, F[]>();
-    for (const f of cands.values()) { const m = modName(f.mod.file); if (!byMod.has(m)) byMod.set(m, []); byMod.get(m)!.push(f); }
+    for (const f of cands.values()) { const m = f.mod.rust; if (!byMod.has(m)) byMod.set(m, []); byMod.get(m)!.push(f); }
     const usedConsts = new Map<string, string[]>();
-    const all = [...this.code.values()].join("\n");
-    for (const [key, t] of this.consts) {
-      const [file, n] = key.split("::"), mod = this.mods.find((m) => m.file === file)!;
-      const c = snake(n).toUpperCase();
-      if (t.t === "regex" || !new RegExp(`\\b${c}\\b`).test(all)) continue;
-      this.enter({ id: key, mod, fn: { params: [], body: [] } as any, env: new Map(), ret: UNK, mutParams: new Set(), annotated: new Set(), files: new Set() });
-      this.kinds.clear(); this.nn.clear(); this.mutated.clear(); this.ps = new Map();
-      const v = mod.consts.find((x) => x.target.k === "name" && x.target.id === n)!.value;
-      const code = t.t === "str" && v.k === "str" ? `pub const ${c}: &str = ${rustStr(v.v)};`
-        : isCopy(t) && /^[-\w. ()*/+]+$/.test(this.own(v, t)) ? `pub const ${c}: ${this.rust(t)} = ${this.own(v, t)};`
-        : `pub static ${c}: std::sync::LazyLock<${this.rust(t)}> = std::sync::LazyLock::new(|| ${this.own(v, t)});`;
-      const m = modName(file);
-      if (!usedConsts.has(m)) usedConsts.set(m, []);
-      usedConsts.get(m)!.push(code);
+    // a constant can need another one, so look again until nothing new turns up
+    let emitted = [...this.code.values()].join("\n");
+    const left = new Map(this.consts);
+    for (let found = true; found;) {
+      found = false;
+      for (const [key, t] of left) {
+        const [file, n] = key.split("::"), mod = this.mods.find((m) => m.file === file)!;
+        const c = snake(n).toUpperCase();
+        if (t.t === "regex" || !new RegExp(`\\b${c}\\b`).test(emitted)) continue;
+        left.delete(key); found = true;
+        this.enter({ id: key, mod, fn: { params: [], body: [] } as any, env: new Map(), ret: UNK, mutParams: new Set(), annotated: new Set(), files: new Set() });
+        this.kinds.clear(); this.nn.clear(); this.mutated.clear(); this.ps = new Map();
+        const v = mod.consts.find((x) => x.target.k === "name" && x.target.id === n)!.value;
+        const code = v.k === "str" ? `pub const ${c}: &str = ${rustStr(v.v)};`
+          : isConst(v) ? `pub const ${c}: ${this.rust(t)} = ${this.own(v, t)};`
+          : `pub static ${c}: std::sync::LazyLock<${this.rust(t)}> = std::sync::LazyLock::new(|| ${this.own(v, t)});`;
+        emitted += `\n${code}`;
+        if (!usedConsts.has(mod.rust)) usedConsts.set(mod.rust, []);
+        usedConsts.get(mod.rust)!.push(code);
+      }
     }
     for (const m of new Set([...byMod.keys(), ...usedConsts.keys()])) {
       const fs = byMod.get(m) ?? [], src = fs[0]?.mod.file ?? m;
@@ -2211,7 +2231,7 @@ class Transpiler {
       if ([...this.records.keys()].some((r) => new RegExp(`\\b${r}\\b`).test(body))) lines.push("use crate::records::*;");
       modules.set(m, `${lines.join("\n")}\n\n${body}\n`);
     }
-    for (const f of cands.values()) ported.push({ id: f.id, file: f.mod.file, name: f.fn.name, rustName: snake(f.fn.name === MAIN ? "run_main" : f.fn.name), mod: modName(f.mod.file), params: f.fn.params.map((p) => ({ name: p.name, type: f.env.get(p.name)! })), ret: f.ret, mutates: [...f.mutParams], line: f.fn.line, endLine: f.fn.endLine });
+    for (const f of cands.values()) ported.push({ id: f.id, file: f.mod.file, name: f.fn.name, rustName: snake(f.fn.name === MAIN ? "run_main" : f.fn.name), mod: f.mod.rust, params: f.fn.params.map((p) => ({ name: p.name, type: f.env.get(p.name)! })), ret: f.ret, mutates: [...f.mutParams], line: f.fn.line, endLine: f.fn.endLine });
     const text = [...modules.values()].join("\n"), used = new Set<string>();
     const use = (n: string) => { if (used.has(n)) return; used.add(n); this.records.get(n)!.fields.forEach((x) => walkT(x.type, (t) => { if (t.t === "rec") use(t.name); })); };
     for (const n of this.records.keys()) if (new RegExp(`\\b${n}\\b`).test(text)) use(n);

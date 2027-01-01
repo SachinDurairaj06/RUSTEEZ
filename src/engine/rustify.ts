@@ -1,7 +1,7 @@
 // One component -> kernel crate, bindings and a reversible drop-in patch for the original file.
 import type { Module } from "./ir.ts";
 import { bindingCrate, format, type Binding, type Files } from "./crate.ts";
-import { fnId, modName, transpile, type Blocker } from "./transpile.ts";
+import { fnId, transpile, type Blocker } from "./transpile.ts";
 
 export interface Rustified {
   crate: string; kind: Binding; exports: { id: string; name: string; rustName: string }[]; blocked: { id: string; reason: string; line?: number }[];
@@ -51,7 +51,7 @@ export async function rustify(mods: Module[], ids: string[], crate = "rustez_nat
   const t = transpile(same, { roots: ids }), c = bindingCrate(t, same, ids, crate);
   const files = c.exports.length ? await format(c.files) : {};
   const { patches, notes } = patchesFor(same, c.exports.map((e) => e.id), c.name);
-  const main = ids[0]?.split("::")[0] ?? "", rustFile = `src/${modName(main)}.rs`;
+  const main = ids[0]?.split("::")[0] ?? "", rustFile = `src/${same.find((m) => m.file === main)?.rust}.rs`;
   return {
     crate: c.name, kind: c.kind, exports: c.exports.map((e) => ({ id: e.id, name: e.name, rustName: e.rustName })),
     blocked: [...c.blocked].map(([id, b]: [string, Blocker]) => ({ id, ...b })), files,

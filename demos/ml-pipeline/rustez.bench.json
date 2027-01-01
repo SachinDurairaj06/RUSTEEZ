@@ -2,9 +2,11 @@
   "title": "ML text pipeline",
   "description": "Cleaning, BPE tokenization and TF-IDF features in front of a PyTorch model.",
   "cases": [
-    { "name": "Clean 1,500 documents", "file": "preprocess.py", "function": "preprocess_batch", "setup": "(__import__('corpus').make_corpus(1500),)", "items": 1500, "unit": "docs" },
-    { "name": "Train BPE, 60 merges", "file": "tokenizer.py", "function": "train_bpe", "setup": "(__import__('corpus').make_corpus(600), 60)", "items": 60, "unit": "merges" },
-    { "name": "Encode 1,500 documents", "file": "tokenizer.py", "function": "encode_batch", "setup": "(__import__('corpus').make_corpus(1500), [('the', 'rs')], 128)", "items": 1500, "unit": "docs" },
-    { "name": "Cosine similarity, 180 x 180", "file": "features.py", "function": "cosine_matrix", "setup": "(make_rows(180, 64),)", "items": 32400, "unit": "pairs" }
+    {"name": "Clean 1,500 documents", "file": "preprocess.py", "function": "preprocess_batch", "setup": "(__import__('corpus').make_corpus(1500),)", "items": 1500, "unit": "docs"},
+    {"name": "Train BPE, 60 merges", "file": "tokenizer.py", "function": "train_bpe", "setup": "(__import__('corpus').make_corpus(600), 60)", "items": 60, "unit": "merges"},
+    {"name": "Encode 1,500 documents", "file": "tokenizer.py", "function": "encode_batch", "setup": "(__import__('corpus').make_corpus(1500), [('the', 'rs')], 128)", "items": 1500, "unit": "docs"},
+    {"name": "Cosine similarity, 180 x 180", "file": "features.py", "function": "cosine_matrix", "setup": "(make_rows(180, 64),)", "items": 32400, "unit": "pairs"},
+    {"name": "BPE encode, 48,000 words", "file": "tokenizer.py", "function": "encode", "setup": "(' '.join(__import__('corpus').make_corpus(400)), train_bpe(__import__('corpus').make_corpus(200), 60))", "items": 48000, "unit": "words"},
+    {"name": "TF-IDF, 800 documents", "file": "features.py", "function": "tfidf", "setup": "(__import__('corpus').make_corpus(800),)", "items": 800, "unit": "docs"}
   ]
 }

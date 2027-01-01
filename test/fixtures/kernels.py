@@ -5,6 +5,14 @@ from collections import Counter, defaultdict
 WORD = re.compile(r"[a-z]+")
 STOP = {"the", "a"}
 LIMIT = 3
+THIRD = 1 / 3
+DOUBLE = LIMIT * 2
+HELLO = "a" + "b"
+TABLE = [1, 2, 3]
+
+
+def constants(x: int) -> tuple[float, int, str, list[int], int]:
+    return (x * THIRD, x + DOUBLE, HELLO, TABLE, TABLE[x % 3] + len(TABLE))
 
 def levenshtein(a: str, b: str) -> int:
     prev = list(range(len(b) + 1))
@@ -316,6 +324,12 @@ def chained(x: int) -> bool:
 
 def defaults(x: int, scale: float = 2.5, tag: str = "t") -> str:
     return tag + str(x * scale)
+
+
+def asserts(x: int) -> int:
+    assert x > 0, f"bad {x}"
+    assert x != 7
+    return x
 
 
 def raises(x: int) -> int:

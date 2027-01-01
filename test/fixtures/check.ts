@@ -24,6 +24,7 @@ const CASES: Record<string, any[][]> = {
   slicing: S.filter((s) => !s.includes("😀")).flatMap((s) => [[s, 0, 2], [s, -3, -1], [s, 2, 1], [s, -50, 50]]),
   arrSlice: N.flatMap((n) => [[n, 1, 3], [n, -2, 9], [n, 3, 1]]), texts: one(S),
   finds: S.flatMap((s) => [[s, "a"], [s, " "], [s, "sat"]]), splitJoin: one(S.slice(0, 7)), between: [["hello", 1, 3], ["hello", 3, 1], ["hi", 9, 0]], doWhile: [[0], [9]], sortNums: one(N), sortText: [[S]], reverseWords: [[S]],
+  constants: [[1], [101]], slot: [["x"], ["y"], ["lit"], ["z"]], maskOf: [[0], [3], [8]],
   collatz: [[27], [1]], firstBig: N.map((n) => [n, 3]), matrix: [[[[1, 2], [3, 4]], [[0.5, 1], [2, -1]]]], primes: [[1], [50]],
   switcher: [["+", 1, 2], ["-", 1, 2], ["x", 1, 2]], lcg: [[42, 100], [1, 0]], orElse: [[{ a: 1 }, "a"], [{ a: 1 }, "b"]],
   keys: [[{ b: 1, a: 2.5 }], [{}]], someEvery: one(N), stats: one(N), fails: [[4], [-1]], bytes: [[new Float64Array([1, 2.5, 3])], [new Float64Array()]],

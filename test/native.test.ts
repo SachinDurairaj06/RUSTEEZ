@@ -4,7 +4,11 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bindingCrate, compile, type Binding } from "../src/engine/crate.ts";
+import { analyze } from "../src/engine/analyze.ts";
+import { inspect } from "../src/engine/inspect.ts";
 import { fromFolder } from "../src/engine/project.ts";
+import { promote } from "../src/engine/promote.ts";
+import { rustify } from "../src/engine/rustify.ts";
 import { cacheDir, detectToolchain, findPython, run } from "../src/engine/toolchain.ts";
 import { fnId, transpile } from "../src/engine/transpile.ts";
 
@@ -43,3 +47,19 @@ test("TypeScript kernels return what Node returns, errors included", { skip }, a
   assert.deepEqual(out.bad, []);
   assert.ok(out.calls > 120, `${out.calls} calls`);
 });
+
+for (const demo of ["ml-pipeline", "log-analytics", "ts-search", "access-report"]) {
+  test(`${demo}: the promoted project and the crate of all portable components compile`, { skip: tc.cargo ? false : tc.note }, async () => {
+    const { modules } = await fromFolder(join(import.meta.dirname, "../demos", demo)), p = await promote(modules, demo);
+    const whole = await compile(`rz_all_${p.name}`, p.files, "check");
+    assert.equal(whole.status, "ok", whole.output);
+    const ids = inspect(modules, analyze(modules), transpile(modules)).components.filter((c) => c.portable).map((c) => c.id);
+    for (const ext of [".py", ".ts"]) {
+      const mine = ids.filter((i) => i.split("::")[0].endsWith(ext));
+      if (!mine.length) continue;
+      const r = await rustify(modules, mine), c = await compile(`rz_ffi_${p.name}`, r.files, "check");
+      assert.deepEqual(r.blocked, []);
+      assert.equal(c.status, "ok", c.output);
+    }
+  });
+}

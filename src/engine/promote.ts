@@ -1,6 +1,7 @@
 // Whole-project promotion: readiness score, dependency map and a standalone Rust crate.
+import { TEST_RE } from "./parse.ts";
 import type { Module } from "./ir.ts";
-import { MAIN, fnId, modName, transpile } from "./transpile.ts";
+import { MAIN, fnId, transpile } from "./transpile.ts";
 import { PROFILE, RT, deps, format, recordsFile, type Files } from "./crate.ts";
 import { sourceOf } from "./rustify.ts";
 import { snake } from "./types.ts";
@@ -20,20 +21,23 @@ const MAP: Record<string, [string, DepStatus, string]> = {
   collections: D("indexmap + std::collections", "crate", "keeps insertion order"), json: D("serde_json", "crate", "define structs for typed speed"), csv: D("csv", "crate"), typing: D("the type system", "built in"), dataclasses: D("struct + derive", "built in"),
   datetime: D("chrono", "crate"), time: D("std::time", "built in"), random: D("rand", "crate", "different random stream"), hashlib: D("sha2, md-5", "crate"), argparse: D("clap", "crate"), logging: D("tracing", "crate"), threading: D("std::thread, rayon", "crate"), multiprocessing: D("rayon", "crate"),
   asyncio: D("tokio", "crate"), sqlite3: D("rusqlite", "crate"), functools: D("closures, cached", "partial"), itertools: D("itertools", "crate"), heapq: D("std::collections::BinaryHeap", "built in"), subprocess: D("std::process::Command", "built in"), statistics: D("statrs", "crate"), struct: D("byteorder", "crate"), uuid: D("uuid", "crate"), string: D("char methods", "built in"), __future__: D("not needed", "built in"), abc: D("traits", "built in"), enum: D("enum", "built in"),
+  ast: D("rustpython-parser", "crate"), codecs: D("encoding_rs", "crate"), contextlib: D("Drop guards", "partial"), inspect: D("no runtime reflection", "no equivalent"), importlib: D("no dynamic import", "no equivalent"), types: D("the type system", "built in"), warnings: D("tracing", "crate"), textwrap: D("textwrap", "crate"), io: D("std::io", "built in"), shutil: D("std::fs, fs_extra", "crate"), tempfile: D("tempfile", "crate"), operator: D("closures, std::ops", "built in"), copy: D("Clone", "built in"), urllib: D("url, reqwest", "crate"), socket: D("std::net", "built in"),
+  bisect: D("slice::partition_point", "built in"), decimal: D("rust_decimal", "crate"), fractions: D("num-rational", "crate"), secrets: D("rand", "crate"), base64: D("base64", "crate"), zlib: D("flate2", "crate"), gzip: D("flate2", "crate"), queue: D("std::sync::mpsc", "built in"), pickle: D("serde + postcard", "partial", "cannot read existing pickles"), traceback: D("std::backtrace", "built in"), signal: D("signal-hook", "crate"), platform: D("std::env::consts", "built in"), glob: D("glob", "crate"), fnmatch: D("globset", "crate"), html: D("html-escape", "crate"), email: D("lettre", "partial", "sending, not parsing"), errno: D("std::io::ErrorKind", "built in"), weakref: D("std::rc::Weak", "built in"), array: D("Vec", "built in"), unicodedata: D("unicode-normalization", "crate"), locale: D("sys-locale", "partial"), stat: D("std::fs::Metadata", "built in"), builtins: D("std", "built in"), _typeshed: D("the type system", "built in"), typing_extensions: D("the type system", "built in"),
   // Python packages
   numpy: D("ndarray", "crate", "no lazy broadcasting rules"), pandas: D("polars", "crate", "expression API instead of row apply"), scipy: D("nalgebra, statrs", "partial"), sklearn: D("linfa", "partial", "fewer estimators"), torch: D("tch, candle", "partial", "keep training in Python"), tensorflow: D("tensorflow (bindings)", "partial"), transformers: D("candle-transformers", "partial", "subset of architectures"), tokenizers: D("tokenizers", "crate", "already written in Rust"), onnxruntime: D("ort", "crate"),
   requests: D("reqwest", "crate"), httpx: D("reqwest", "crate"), aiohttp: D("reqwest, axum", "crate"), fastapi: D("axum", "crate"), flask: D("axum", "crate"), django: D("no direct equivalent", "no equivalent", "axum + sqlx + askama cover parts"), uvicorn: D("axum (hyper)", "crate"), pydantic: D("serde + validator", "crate"), sqlalchemy: D("sqlx, sea-orm", "crate"), psycopg2: D("sqlx", "crate"), redis: D("redis", "crate"), celery: D("apalis", "partial"), click: D("clap", "crate"), yaml: D("serde_yaml_ng", "crate"), bs4: D("scraper", "crate"), PIL: D("image", "crate"), cv2: D("opencv (bindings)", "partial"), matplotlib: D("plotters", "partial"), boto3: D("aws-sdk-*", "crate"),
   // Node
+  util: D("std", "partial"), stream: D("tokio::io", "crate"), events: D("tokio::sync::broadcast", "crate"), url: D("url", "crate"), buffer: D("Vec<u8>, bytes", "built in"), assert: D("assert!", "built in"),
   fs: D("std::fs", "built in"), path: D("std::path", "built in"), http: D("axum", "crate"), crypto: D("sha2, ring", "crate"), child_process: D("std::process::Command", "built in"), worker_threads: D("std::thread, rayon", "crate"), express: D("axum, actix-web", "crate"), fastify: D("axum", "crate"), axios: D("reqwest", "crate"), "node-fetch": D("reqwest", "crate"), lodash: D("std iterators, itertools", "built in"), zod: D("serde + validator", "crate"), pg: D("sqlx", "crate"), ioredis: D("redis", "crate"), ws: D("tokio-tungstenite", "crate"), commander: D("clap", "crate"), yargs: D("clap", "crate"), dotenv: D("dotenvy", "crate"), react: D("leptos, dioxus", "no equivalent", "keep the UI in JavaScript"), prisma: D("sea-orm, sqlx", "partial"),
 };
 
 function dependencyMap(mods: Module[]): Dep[] {
-  const out = new Map<string, Dep>(), local = new Set(mods.map((m) => m.file.replace(/\.\w+$/, "").split("/").at(-1)!));
+  const out = new Map<string, Dep>(), local = new Set(mods.flatMap((m) => m.file.replace(/\.\w+$/, "").split("/")));
   for (const m of mods) for (const i of m.imports) {
     if (i.module.startsWith(".")) continue;
     const raw = i.module.replace(/^node:/, ""), key = m.lang === "python" ? raw.split(".")[0] : raw.startsWith("@") ? raw : raw.split("/")[0];
     if (local.has(key)) continue;
-    const [rust, status, note] = Object.hasOwn(MAP, key) ? MAP[key] : D("search crates.io", "no equivalent", "not in the equivalence table");
+    const [rust, status, note] = Object.hasOwn(MAP, key) ? MAP[key] : D("none known", "no equivalent", "not in the equivalence table, search crates.io");
     const d = out.get(key) ?? { module: key, rust, status, note, usedIn: [] };
     if (!d.usedIn.includes(m.file)) d.usedIn.push(m.file);
     out.set(key, d);
@@ -53,7 +57,7 @@ function findEntry(mods: Module[]): Module | null {
 export async function promote(all: Module[], project: string): Promise<Promotion> {
   const ok = all.filter((m) => !m.error), count = (l: string) => ok.filter((m) => m.lang === l).reduce((a, m) => a + m.source.length, 0);
   const lang = count("python") >= count("js") ? "python" : "js";
-  const isTest = (m: Module) => /(^|\/)(tests?|__tests__)\/|(^|\/)test_|[._]test\.|\.spec\.|(^|\/)conftest\.py$/.test(m.file);
+  const isTest = (m: Module) => TEST_RE.test(m.file);
   const entry = findEntry(ok.filter((m) => m.lang === lang && !isTest(m)));
   const mods = ok.filter((m) => m.lang === lang && !isTest(m)).map((m): Module => ({ ...m, main: m === entry ? (m.main.length ? m.main : m.top) : [] }));
   const t = transpile(mods, { standalone: true }), base = snake(project.replace(/\.\w+$/, "")).replace(/_+$/, "") || "app", name = /^(std|core|alloc|test|proc_macro|build|deps|examples|incremental)$/.test(base) ? `${base}_app` : base;
@@ -76,10 +80,10 @@ export async function promote(all: Module[], project: string): Promise<Promotion
   for (const m of mods) {
     const bad = unported.filter((f) => f.file === m.file);
     if (!bad.length) continue;
-    const k = modName(m.file), seen = new Set<string>();
+    const k = m.rust, seen = new Set<string>();
     const stubs = bad.map((f) => {
-      let n = snake(f.name.replace(".", "_"));
-      while (seen.has(n)) n += "_";
+      let n = snake(f.name).replace(/_+/g, "_").replace(/^_|_$/g, "") || "f";
+      for (let i = 2; seen.has(n); i++) n = `${n.replace(/_\d+$/, "")}_${i}`;
       seen.add(n);
       const src = sourceOf([m], [f.id]).split("\n").map((l) => `// ${l}`.trimEnd()).join("\n");
       return `/// TODO(rustez): \`${f.name}\` (${m.file}) was not ported: ${f.reason.replace(/\n/g, " ")}.\npub fn ${n}_todo() {\n    todo!("port ${f.name}")\n}\n${src}`;
@@ -92,7 +96,7 @@ export async function promote(all: Module[], project: string): Promise<Promotion
   const files = await format({
     "Cargo.toml": `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n${deps(t)}\n${PROFILE}`,
     "src/main.rs": mainCode,
-    "src/lib.rs": `//! \`${project}\` promoted to Rust by RUSTEZ.\n${[...modules.keys()].map((m) => `pub mod ${m};`).join("\n")}\n${t.records.length ? "pub mod records;\n" : ""}pub mod rt;\n`,
+    "src/lib.rs": `//! \`${project}\` promoted to Rust by RUSTEZ.\n${lang === "js" ? "#![allow(non_snake_case)] // locals keep their JavaScript names\n" : ""}${[...modules.keys()].map((m) => `pub mod ${m};`).join("\n")}\n${t.records.length ? "pub mod records;\n" : ""}pub mod rt;\n`,
     ...Object.fromEntries([...modules].map(([m, c]) => [`src/${m}.rs`, c])),
     ...(t.records.length ? { "src/records.rs": recordsFile(t.records, "none") } : {}),
     "src/rt.rs": RT,
@@ -103,7 +107,7 @@ export async function promote(all: Module[], project: string): Promise<Promotion
     : `${ported.length} of ${fns.length} functions (${Math.round(code * 100)}% of the code) port automatically. ${unported.length} need manual work or an AI provider.`;
   const p: Promotion = {
     name, score, verdict, summary, ported, unported, deps: dependencies, files, runnable, entry: entry?.file ?? null, notes: t.notes,
-    pairs: mods.filter((m) => files[`src/${modName(m.file)}.rs`]).map((m) => ({ original: m.file, rust: `src/${modName(m.file)}.rs`, source: m.source, code: files[`src/${modName(m.file)}.rs`] })),
+    pairs: mods.filter((m) => files[`src/${m.rust}.rs`]).map((m) => ({ original: m.file, rust: `src/${m.rust}.rs`, source: m.source, code: files[`src/${m.rust}.rs`] })),
   };
   files["README_MIGRATION.md"] = readme(p, project);
   return p;
