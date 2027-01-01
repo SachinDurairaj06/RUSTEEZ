@@ -60,7 +60,13 @@ function vary(v, r, size) {
 }
 /** Calls both versions with the same generated inputs. One JSON line per call, so a hang loses only that call. */
 function fuzz(original, compiled, args) {
-  const say = (v) => writeSync(1, JSON.stringify(v) + "\n"), beat = new Int32Array(new SharedArrayBuffer(4));
+  const beat = new Int32Array(new SharedArrayBuffer(4)), pause = new Int32Array(new SharedArrayBuffer(4));
+  // on Linux and macOS a full pipe takes part of a write or throws EAGAIN
+  const say = (v) => {
+    for (let b = Buffer.from(JSON.stringify(v) + "\n"); b.length;) {
+      try { b = b.subarray(writeSync(1, b)); } catch (e) { if (e.code !== "EAGAIN") throw e; Atomics.wait(pause, 0, 0, 1); }
+    }
+  };
   // a worker, because nothing on this thread runs while a call loops forever
   const dog = new Worker(`const { workerData: b } = require("node:worker_threads"); for (;;) { const v = Atomics.load(b, 0); if (Atomics.wait(b, 0, v, 2000) === "timed-out") process.kill(process.pid, "SIGKILL"); }`, { eval: true, workerData: beat });
   const tick = () => { Atomics.add(beat, 0, 1); Atomics.notify(beat, 0); };

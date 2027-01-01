@@ -70,7 +70,7 @@ export async function compare(py: boolean, root: string, spec: { file: string; f
       if (v.why && (examples.length < 12 || v.out === "differs") && !examples.some((e) => e.outcome === v.out && e.why === v.why)) examples.push({ outcome: v.out, args: v.args ?? null, why: v.why });
     }
     if (r.code === 0) break;
-    if (!open) throw new Error(`The comparison could not run: ${r.stderr.trim().split("\n").slice(-3).join(" ")}`);
+    if (!open) throw new Error(`The comparison could not run: ${/^\w*Error\b.*$/m.exec(r.stderr)?.[0] ?? r.stderr.trim().split("\n").slice(-3).join(" ")}`);
     hangs++;
     until += 2500; // a hang must not use up the time for the other inputs
     outcomes.push("hang");
