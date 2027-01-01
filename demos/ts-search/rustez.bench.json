@@ -1,0 +1,9 @@
+{
+  "title": "TypeScript search and JSON transforms",
+  "description": "Fuzzy search, term counting, order aggregation and nearest neighbours on V8.",
+  "cases": [
+    { "name": "Fuzzy search, 20,000 words", "file": "search.ts", "function": "fuzzySearch", "setup": "[makeWords(20000), 'ratomine', 3]", "fixtures": "fixtures.ts", "items": 20000, "unit": "words" },
+    { "name": "Term frequencies, 2,000 documents", "file": "search.ts", "function": "termFrequencies", "setup": "[makeDocs(2000)]", "fixtures": "fixtures.ts", "items": 2000, "unit": "docs" },
+    { "name": "Nearest neighbours, 50,000 x 32", "file": "search.ts", "function": "nearest", "setup": "[makeVectors(50000, 32), 32, makeVectors(1, 32), 10]", "fixtures": "fixtures.ts", "items": 50000, "unit": "vectors" }
+  ]
+}

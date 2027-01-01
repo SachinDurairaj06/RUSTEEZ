@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.rustez/
+.env
+target/
+__pycache__/
+*.pyc
+*.pyd
+*.node
+*.log

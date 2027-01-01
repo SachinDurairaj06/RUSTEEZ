@@ -1,0 +1,10 @@
+{
+  "title": "Numerics and log analytics",
+  "description": "Matrix multiply, k-means, rolling anomaly scores and regex log parsing.",
+  "cases": [
+    { "name": "Matrix multiply, 140 x 140", "file": "numeric.py", "function": "matmul", "setup": "(make_matrix(140, 1), make_matrix(140, 7))", "items": 2744000, "unit": "multiply-adds" },
+    { "name": "K-means, 20,000 points", "file": "numeric.py", "function": "kmeans", "setup": "(make_points(20000), 8, 5)", "items": 100000, "unit": "assignments" },
+    { "name": "Rolling z-score, 20,000 values", "file": "numeric.py", "function": "rolling_zscore", "setup": "(make_series(20000), 50)", "items": 20000, "unit": "values" },
+    { "name": "Parse 60,000 log lines", "file": "logs.py", "function": "latency_by_path", "setup": "(make_lines(60000),)", "items": 60000, "unit": "lines" }
+  ]
+}

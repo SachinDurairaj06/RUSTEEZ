@@ -1,0 +1,8 @@
+{
+  "title": "Service report CLI",
+  "description": "A complete command-line program that promotes to a standalone Rust binary.",
+  "cases": [
+    { "name": "Whole program, 150,000 lines", "file": "app.py", "app": ["150000"], "items": 150000, "unit": "lines" },
+    { "name": "Aggregate 40,000 lines", "file": "stats.py", "function": "aggregate", "setup": "(__import__('app').generate(40000),)", "items": 40000, "unit": "lines" }
+  ]
+}
