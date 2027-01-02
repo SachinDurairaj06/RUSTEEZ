@@ -8,4 +8,4 @@ This project should be a good place to work for everyone, whatever their backgro
 
 This applies in issues, pull requests, discussions and anywhere someone represents the project.
 
-To report a problem, contact the maintainer, Sachin Durairaj, through their GitHub profile. Reports are kept private. The maintainer may edit or remove content, and may block people who break these rules.
+To report a problem, contact the maintainers through the project's GitHub page. Reports are kept private. The maintainers may edit or remove content, and may block people who break these rules.

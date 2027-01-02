@@ -1,21 +1,21 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/logo.svg" width="96" alt="RUSTEEZ logo">
+<img src="https://raw.githubusercontent.com/RUST-EEZ/RUSTEEZ/main/docs/img/logo.svg" width="96" alt="RUSTEEZ logo">
 
 # RUSTEEZ
 
 **Find the slow parts of your Python or TypeScript. Port them to Rust. Prove the speedup.**<br>
 Runs on your computer, needs no API key, and checks that the Rust version behaves like the original before it calls it a win.
 
-[![CI](https://github.com/SachinDurairaj06/RUSTEEZ/actions/workflows/ci.yml/badge.svg)](https://github.com/SachinDurairaj06/RUSTEEZ/actions/workflows/ci.yml)
+[![CI](https://github.com/RUST-EEZ/RUSTEEZ/actions/workflows/ci.yml/badge.svg)](https://github.com/RUST-EEZ/RUSTEEZ/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-e8702a)
 ![Node 22.18+](https://img.shields.io/badge/node-22.18%2B-3c873a)
 ![Rust stable](https://img.shields.io/badge/rust-stable-b7410e)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab)
 
-<img src="https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/demo.gif" width="820" alt="One click on Race it: RUSTEEZ compiles four Python functions to Rust and times both versions. Cosine similarity ends 51 times faster, with the same result.">
+<img src="https://raw.githubusercontent.com/RUST-EEZ/RUSTEEZ/main/docs/img/demo.gif" width="820" alt="One click on Race it: RUSTEEZ compiles four Python functions to Rust and times both versions. Cosine similarity ends 51 times faster, with the same result.">
 
-<sub>A real run on a Windows 11 laptop. Compile time is cut. <a href="https://github.com/SachinDurairaj06/RUSTEEZ/releases/download/v0.1.0/rusteez-wide.mp4">Watch the 42-second video</a>.</sub>
+<sub>A real run on a Windows 11 laptop. Compile time is cut. <a href="https://github.com/RUST-EEZ/RUSTEEZ/releases/download/v0.1.1/rusteez-wide.mp4">Watch the 42-second video</a>.</sub>
 
 </div>
 
@@ -28,7 +28,7 @@ npx rusteez
 Or from source:
 
 ```sh
-git clone https://github.com/SachinDurairaj06/RUSTEEZ.git
+git clone https://github.com/RUST-EEZ/RUSTEEZ.git
 cd RUSTEEZ
 npm install && npm start
 ```
@@ -58,7 +58,7 @@ Rewriting everything in Rust is a bad trade, and guessing which part to rewrite 
 
 | Inspector | Side by side |
 |---|---|
-| ![Inspector with severity, priority and findings](https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/inspector.jpg) | ![Python next to the Rust port](https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/diff.jpg) |
+| ![Inspector with severity, priority and findings](https://raw.githubusercontent.com/RUST-EEZ/RUSTEEZ/main/docs/img/inspector.jpg) | ![Python next to the Rust port](https://raw.githubusercontent.com/RUST-EEZ/RUSTEEZ/main/docs/img/diff.jpg) |
 
 Press **Ctrl+K** in the Studio to jump to any view, demo or component.
 
@@ -66,7 +66,7 @@ Press **Ctrl+K** in the Studio to jump to any view, demo or component.
 
 Changing the language must not change the answer. RUSTEEZ builds a chain of evidence for each function, and you can see every link in the Security console.
 
-<img src="https://raw.githubusercontent.com/SachinDurairaj06/RUSTEEZ/main/docs/img/security.jpg" width="820" alt="Security console: five verified steps and a grid of 400 compared inputs, all with the same result">
+<img src="https://raw.githubusercontent.com/RUST-EEZ/RUSTEEZ/main/docs/img/security.jpg" width="820" alt="Security console: five verified steps and a grid of 400 compared inputs, all with the same result">
 
 1. **Fingerprint the source.** A SHA-256 hash pins the code the port was made from.
 2. **Translate without guessing.** What cannot be translated exactly is refused, with the line and the reason.
@@ -169,4 +169,4 @@ Bug reports with a small function that ports wrongly are the most useful thing y
 
 ## License
 
-[MIT](LICENSE). Created by **Sachin Durairaj**. The Studio uses the [Geist](https://github.com/vercel/geist-font) fonts (SIL Open Font License) and [Phosphor](https://phosphoricons.com) icons (MIT).
+[MIT](LICENSE). The Studio uses the [Geist](https://github.com/vercel/geist-font) fonts (SIL Open Font License) and [Phosphor](https://phosphoricons.com) icons (MIT).

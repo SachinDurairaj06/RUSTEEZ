@@ -47,7 +47,7 @@ function Tools({ status, refresh }: { status: Status; refresh: () => Promise<voi
       <div className="bar"><h2 id="tools">Toolchain</h2><button className="small" disabled={busy} onClick={() => { setBusy(true); void call("/api/toolchain", {}).then(refresh).finally(() => setBusy(false)); }}>{busy ? "Checking…" : "Check again"}</button></div>
       <table><tbody>{rows.map(([k, v, hint]) => <tr key={k}><th scope="row">{k}</th><td className="mono">{v ?? hint}</td><td className={v ? "ok" : "warn"}>{v ? "Found" : "Missing"}</td></tr>)}</tbody></table>
       <p className="muted">{t.note}</p>
-      <p className="muted">RUSTEEZ {status.version}, created by Sachin Durairaj.</p>
+      <p className="muted">RUSTEEZ {status.version}, free and open source under the MIT license.</p>
     </section>
   );
 }

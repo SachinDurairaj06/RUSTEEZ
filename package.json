@@ -1,12 +1,15 @@
 {
   "name": "rusteez",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Find the slow parts of a Python or JS/TS codebase, port them to Rust, and prove the speedup.",
-  "author": "Sachin Durairaj",
+  "author": "RUSTEEZ contributors",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/SachinDurairaj06/RUSTEEZ.git" },
-  "homepage": "https://github.com/SachinDurairaj06/RUSTEEZ#readme",
-  "bugs": "https://github.com/SachinDurairaj06/RUSTEEZ/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RUST-EEZ/RUSTEEZ.git"
+  },
+  "homepage": "https://github.com/RUST-EEZ/RUSTEEZ#readme",
+  "bugs": "https://github.com/RUST-EEZ/RUSTEEZ/issues",
   "type": "module",
   "bin": {
     "rusteez": "dist/cli.js"
