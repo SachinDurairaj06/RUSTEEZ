@@ -15,7 +15,7 @@ Runs on your computer, needs no API key, and checks that the Rust version behave
 
 <img src="https://raw.githubusercontent.com/RUST-EEZ/RUSTEEZ/main/docs/img/demo.gif" width="820" alt="One click on Race it: RUSTEEZ compiles four Python functions to Rust and times both versions. Cosine similarity ends 51 times faster, with the same result.">
 
-<sub>A real run on a Windows 11 laptop. Compile time is cut. <a href="https://github.com/RUST-EEZ/RUSTEEZ/releases/download/v0.1.1/rusteez-wide.mp4">Watch the 42-second video</a>.</sub>
+<sub>A real run on a Windows 11 laptop. Compile time is cut. <a href="https://github.com/RUST-EEZ/RUSTEEZ/releases/download/v0.1.1/rusteez-wide.mp4">Watch the 52-second video</a>.</sub>
 
 </div>
 
